@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Notifications</title>
+<style>
+  :root { --paper: #fff; --ink: #1c2529; --line: #d5dce0; }
+  @media (prefers-color-scheme: dark) { :root { --paper: #151c20; --ink: #e9eff1; --line: #37434a; } }
+  body { margin: 0; padding: 14px; overflow: hidden; background: var(--paper); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+  a { color: inherit; text-decoration: none; }
+  strong { display: block; font-size: 52px; line-height: 1; }
+  ul { display: none; margin: 14px 0 0; padding: 0; list-style: none; }
+  li { padding: 7px 0; border-top: 1px solid var(--line); }
+
+  /* two cells wide there's only room for the number; wider, show the list */
+  @media (min-width: 250px) { ul { display: block; } }
+</style>
+
+<a href="/apps/landscape/"><strong id="count">0</strong> unread</a>
+<ul id="list"></ul>
+
+<script type="module">
+  const show = async () => {
+    const all = await (await fetch('/~/scry/hark/all/skeins.json')).json();
+    const unread = all.filter((skein) => skein.unread);
+    document.querySelector('#count').textContent = unread.length;
+    document.querySelector('#list').replaceChildren(...unread.map((skein) => {
+      const row = document.createElement('li');
+      row.textContent = skein.top.con.map((part) => part.ship ?? part.emph ?? part).join('');
+      return row;
+    }));
+  };
+  show();
+
+  // and again whenever the ship says something changed
+  const [, ship] = (await (await fetch('/session.js')).text()).match(/ship = "(.+?)"/);
+  const channel = `/~/channel/${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  let id = 0;
+  const send = (action) => fetch(channel, { method: 'PUT', body: JSON.stringify([{ id: ++id, ...action }]) });
+  await send({ action: 'subscribe', ship, app: 'hark', path: '/ui' });
+  new EventSource(channel).onmessage = (event) => {
+    show();
+    send({ action: 'ack', 'event-id': Number(event.lastEventId) });
+  };
+</script>

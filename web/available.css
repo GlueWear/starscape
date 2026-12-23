@@ -1,0 +1,107 @@
+/* Starscape's look, for any app that wants it.
+
+   Use it for your page in Settings, a card, or your whole app. You don't have
+   to: it's here so the things people see side by side can match. Link it:
+
+     <link rel="stylesheet" href="/apps/starscape/available.css">
+
+   and put class="starscape" on <body>, or on any box that should look like
+   Starscape. Nothing outside that class is touched but the colors, named on
+   :root, and each of those starts with --ss-, so it won't fight your own
+   styles. It's only there on a ship with Starscape installed; copy it into your
+   desk to be sure of it.
+
+   The style guide, with what each part looks like, is at
+   /apps/starscape/guide.html#style. */
+
+:root {
+  --ss-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ss-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ss-round: 7px; /* a corner */
+  --ss-inner: 5px; /* a corner inside something else */
+  --ss-panel: #fff; /* what Settings and the lists are drawn on */
+  --ss-ink: #1c2529; /* text, and anything picked or on */
+  --ss-soft: #5f6d74; /* text that explains */
+  --ss-line: rgb(28 37 41 / .14); /* edges and dividers */
+  --ss-hover: rgb(28 37 41 / .07); /* under the pointer */
+  --ss-go: #1b8a4a; /* going on right now */
+  --ss-alert: #d9431a; /* something's wrong */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ss-panel: #151c20;
+    --ss-ink: #e9eff1;
+    --ss-soft: #94a3aa;
+    --ss-line: rgb(233 239 241 / .15);
+    --ss-hover: rgb(233 239 241 / .1);
+    --ss-go: #58d68d;
+    --ss-alert: #ff8159;
+  }
+}
+
+/* type: 14 for text, 13 for what explains it, 12 for small labels */
+.starscape { color-scheme: light dark; font: 14px/1.4 var(--ss-sans); color: var(--ss-ink); }
+body.starscape { margin: 0; padding: 20px 22px 28px; }
+.starscape * { box-sizing: border-box; }
+.starscape :is(h1, h2, h3, p, ul, ol, form) { margin: 0; }
+.starscape h1 { font-size: 18px; font-weight: 650; }
+.starscape h2 { font-size: 14px; font-weight: 650; margin-bottom: 10px; }
+.starscape h3 { font-size: 12px; font-weight: 500; color: var(--ss-soft); }
+.starscape p { color: var(--ss-soft); max-width: 58ch; }
+.starscape p + p { margin-top: 8px; }
+.starscape small { font-size: 13px; color: var(--ss-soft); }
+.starscape a { color: var(--ss-ink); text-underline-offset: 2px; }
+.starscape code { font: 13px var(--ss-mono); }
+.starscape :is(button, input, select, textarea) { font: inherit; color: inherit; }
+.starscape button { border: 0; background: none; padding: 0; cursor: pointer; }
+.starscape :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--ss-ink); outline-offset: 2px; }
+
+/* a page of settings: sections, one under the other */
+.starscape section + section { margin-top: 26px; }
+.starscape .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* on or off:
+   <button class="switch" role="switch" aria-checked="true">
+     <span><b>Name</b><small>What it does</small></span><i></i>
+   </button>
+   Set aria-checked yourself when it's pressed. */
+.starscape .switch { display: grid; grid-template-columns: 1fr 34px; gap: 18px; align-items: center; width: 100%; padding: 9px 0; text-align: left; }
+.starscape .switch b { display: block; font-weight: 500; }
+.starscape .switch small { display: block; max-width: 54ch; }
+.starscape .switch i { position: relative; height: 20px; border-radius: 6px; background: var(--ss-line); box-shadow: inset 0 0 0 1px var(--ss-line); transition: background .12s; }
+.starscape .switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 4px; background: var(--ss-panel); box-shadow: 0 0 0 1px var(--ss-line); transition: transform .12s; }
+.starscape .switch[aria-checked="true"] i { background: var(--ss-ink); }
+.starscape .switch[aria-checked="true"] i::after { transform: translateX(14px); }
+
+/* one of several: <div class="choice"><button aria-pressed="true">Light</button>…</div> */
+.starscape .choice { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--ss-line); border-radius: var(--ss-inner); }
+.starscape .choice button { height: 28px; padding: 0 11px; border-radius: 4px; color: var(--ss-soft); }
+.starscape .choice button:hover { color: var(--ss-ink); }
+.starscape .choice [aria-pressed="true"] { background: var(--ss-hover); color: var(--ss-ink); font-weight: 600; }
+
+/* buttons: .push, and .push.strong for the one that does the job */
+.starscape .push { height: 34px; padding: 0 13px; border: 1px solid var(--ss-line); border-radius: var(--ss-inner); }
+.starscape .push:hover { background: var(--ss-hover); }
+.starscape .push.strong { border-color: var(--ss-ink); background: var(--ss-ink); color: var(--ss-panel); font-weight: 600; }
+.starscape .push.strong:hover { opacity: .88; }
+.starscape .push:disabled { opacity: .45; cursor: default; background: none; }
+.starscape .push.strong:disabled { background: var(--ss-ink); }
+
+/* boxes to fill in: <label><span>Name</span><input></label> */
+.starscape form { display: grid; gap: 14px; }
+.starscape label > span { display: block; margin-bottom: 5px; font-size: 13px; color: var(--ss-soft); }
+.starscape :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
+  width: 100%; max-width: 420px; min-height: 34px; padding: 0 10px; border: 1px solid var(--ss-line); border-radius: var(--ss-inner); background: none;
+}
+.starscape textarea { padding: 7px 10px; resize: vertical; }
+.starscape :is(input, select, textarea):focus-visible { outline-offset: 0; }
+
+/* a list, as in the icons on the right: <div class="item"><b>Title</b><span>Text</span></div> */
+.starscape .item { display: grid; gap: 2px; padding: 8px 0; }
+.starscape .item + .item { border-top: 1px solid var(--ss-line); }
+.starscape .item b { font-weight: 600; }
+.starscape .item span { font-size: 13px; color: var(--ss-soft); }
+
+/* a word of warning, or that something worked */
+.starscape .alert { color: var(--ss-alert); }
+.starscape .done { color: var(--ss-go); }

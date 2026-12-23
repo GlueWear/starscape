@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Example settings</title>
+<link rel="stylesheet" href="/apps/starscape/available.css">
+</head>
+<body class="starscape">
+  <section>
+    <h2>Reading</h2>
+    <button class="switch" role="switch" aria-checked="true">
+      <span><b>Show the verse on the icon</b><small>Today’s verse, drawn on the icon each morning.</small></span><i></i>
+    </button>
+    <button class="switch" role="switch" aria-checked="false">
+      <span><b>Read it aloud</b><small>When the app opens.</small></span><i></i>
+    </button>
+  </section>
+
+  <section>
+    <h2>Translation</h2>
+    <div class="choice">
+      <button aria-pressed="true">KJV</button>
+      <button aria-pressed="false">ESV</button>
+      <button aria-pressed="false">NIV</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Reminder</h2>
+    <p>A notification each day at this time.</p>
+    <form>
+      <label><span>Time</span><input type="time" value="07:30"></label>
+      <div class="row">
+        <button class="push strong" disabled>Save</button>
+        <span class="done" hidden>Saved</span>
+      </div>
+    </form>
+  </section>
+
+<script>
+  // This example keeps nothing. Yours would tell its agent, as its app does.
+  for (const button of document.querySelectorAll('.switch')) {
+    button.onclick = () => button.setAttribute('aria-checked', String(button.getAttribute('aria-checked') !== 'true'));
+  }
+  for (const button of document.querySelectorAll('.choice button')) {
+    button.onclick = () => {
+      for (const other of button.parentNode.children) other.setAttribute('aria-pressed', String(other === button));
+    };
+  }
+  const form = document.querySelector('form');
+  const save = form.querySelector('.push');
+  const done = form.querySelector('.done');
+  form.oninput = () => {
+    save.disabled = false;
+    done.hidden = true;
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    save.disabled = true;
+    done.hidden = false;
+  };
+</script>
+</body>
+</html>

@@ -1,0 +1,615 @@
+// The ship. Every request Starscape makes goes through this file, over one
+// live connection, however many windows are open.
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+export class Ship extends EventTarget {
+  name = null;
+  status = 'connecting'; // connecting | live | lost | signed-out
+  lines = new Set(); // apps sharing this connection, see line.js
+  #subs = new Set(); // our own subscriptions, { app, path, onFact }
+  #routes = new Map(); // request id -> who hears the answers
+  #nextId = 1;
+  #url = null;
+  #events = null;
+  #retries = 0;
+  #heard = -1; // last event received
+  #acked = -1; // and last acknowledged
+  #acking = null;
+
+  async start() {
+    const text = await (await fetch('/session.js')).text();
+    this.name = text.match(/window\.ship = "([a-z-]+)"/)?.[1] ?? null;
+    addEventListener('pagehide', () => this.#close(true));
+    addEventListener('pageshow', (e) => e.persisted && this.#reopen());
+  }
+
+  async scry(app, path) {
+    const res = await fetch(`/~/scry/${app}${path}.json`);
+    if (res.status === 403) this.#setStatus('signed-out');
+    if (!res.ok) throw new Error(`${app}${path} answered ${res.status}`);
+    return res.json();
+  }
+
+  // runs one of %base's threads, and gives back what it found
+  async thread(name, mark) {
+    const res = await fetch(`/spider/base/noun/${name}/${mark}.json`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '""' });
+    if (!res.ok) throw new Error(`${name} answered ${res.status}`);
+    return res.json();
+  }
+
+  // onFact gets each update. 'resync' fires after a lost connection, when
+  // updates may have been missed and data should be read again.
+  subscribe(app, path, onFact) {
+    const sub = { app, path, onFact };
+    this.#subs.add(sub);
+    this.#watch(sub);
+  }
+
+  // One that ends by itself: onFact gets each update, and onEnd is called once
+  // it's over, unless it was stopped. Nothing asks it again after a lost
+  // connection. Gives back a way to stop it.
+  watchOnce(app, path, onFact, onEnd = () => {}) {
+    const id = this.nextId();
+    let over = false;
+    const end = () => {
+      if (over) return;
+      over = true;
+      this.unroute(id);
+      onEnd();
+    };
+    this.route(id, (msg) => {
+      if (msg.response === 'diff') onFact(msg.json);
+      if (msg.response === 'quit' || (msg.response === 'subscribe' && msg.err)) end();
+    });
+    this.put([{ id, action: 'subscribe', ship: this.name, app, path }])
+      .then((res) => res.ok || end())
+      .catch(() => end());
+    return () => {
+      if (over) return;
+      over = true;
+      this.unroute(id);
+      this.put([{ id: this.nextId(), action: 'unsubscribe', subscription: id }]).catch(() => {});
+    };
+  }
+
+  // resolves once the app has taken it
+  async poke(app, mark, json) {
+    const id = this.nextId();
+    const answer = new Promise((done, fail) =>
+      this.route(id, (msg) => {
+        this.unroute(id);
+        if (msg.err) fail(new Error(`${app} refused ${mark}`));
+        else done();
+      })
+    );
+    answer.catch(() => {}); // it can come before we're back to wait for it
+    const res = await this.put([{ id, action: 'poke', ship: this.name, app, mark, json }]);
+    if (!res.ok) {
+      this.unroute(id);
+      throw new Error(`${app} refused ${mark}: ${res.status}`);
+    }
+    return answer;
+  }
+
+  async #watch(sub) {
+    const id = this.nextId();
+    this.route(id, (msg) => {
+      if (msg.response === 'diff') sub.onFact(msg.json);
+      if (msg.response === 'quit') {
+        this.unroute(id);
+        setTimeout(() => this.#watch(sub), 500);
+      }
+      if (msg.response === 'subscribe' && msg.err) {
+        this.unroute(id);
+        this.#subs.delete(sub);
+        console.warn(`${sub.app}${sub.path} refused the subscription`, msg.err);
+      }
+    });
+    const action = { id, action: 'subscribe', ship: this.name, app: sub.app, path: sub.path };
+    const res = await this.put([action]).catch(() => null);
+    if (!res?.ok) this.#reopen();
+  }
+
+  // --- the channel, for us and for every line --------------------------------
+
+  nextId() {
+    return this.#nextId++;
+  }
+  route(id, hear) {
+    this.#routes.set(id, hear);
+  }
+  unroute(id) {
+    this.#routes.delete(id);
+  }
+
+  async put(actions, leaving = false) {
+    if (this.#reopening) throw new TypeError('Failed to fetch'); // between channels
+    this.#url ??= `/~/channel/${Math.floor(Date.now() / 1000)}-${crypto
+      .getRandomValues(new Uint32Array(1))[0]
+      .toString(16)}`;
+    const url = this.#url;
+    const res = await fetch(url, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(actions),
+      keepalive: leaving,
+    });
+    if (res.status === 403) this.#setStatus('signed-out');
+    if (res.ok && url === this.#url && !this.#events) this.#listen(url);
+    return res;
+  }
+
+  #listen(url) {
+    const events = new EventSource(url);
+    this.#events = events;
+    events.onopen = () => {
+      this.#retries = 0;
+      this.#setStatus('live');
+    };
+    events.onmessage = (e) => {
+      this.#ack(Number(e.lastEventId));
+      const msg = JSON.parse(e.data);
+      this.#routes.get(msg.id)?.(msg);
+    };
+    events.onerror = () => {
+      if (events !== this.#events) return;
+      if (events.readyState === EventSource.CLOSED) this.#reopen();
+      else this.#setStatus('lost');
+    };
+  }
+
+  // One acknowledgement covers everything before it. Not only on a timer:
+  // browsers slow those in hidden tabs, and the ship drops subscriptions that
+  // fall 50 behind.
+  #ack(eventId) {
+    this.#heard = eventId;
+    if (eventId - this.#acked >= 20) return this.#sendAck();
+    this.#acking ??= setTimeout(() => this.#sendAck(), 200);
+  }
+
+  #sendAck() {
+    clearTimeout(this.#acking);
+    this.#acking = null;
+    this.#acked = this.#heard;
+    this.put([{ id: this.nextId(), action: 'ack', 'event-id': this.#heard }]).catch(() => {});
+  }
+
+  #close(leaving = false) {
+    clearTimeout(this.#acking);
+    this.#acking = null;
+    if (this.#url && leaving) {
+      this.put([{ id: this.nextId(), action: 'delete' }], true).catch(() => {});
+    }
+    this.#events?.close();
+    this.#events = null;
+    this.#url = null;
+    this.#heard = this.#acked = -1;
+  }
+
+  #reopening = false;
+  async #reopen() {
+    if (this.#reopening || this.status === 'signed-out') return;
+    this.#reopening = true;
+    this.#close();
+    if (this.status === 'live') this.#setStatus('lost');
+    await pause(Math.min(15000, 500 * 2 ** this.#retries++));
+    this.#reopening = false;
+    this.#routes.clear();
+    for (const line of this.lines) line.reset();
+    for (const sub of this.#subs) this.#watch(sub);
+    this.dispatchEvent(new Event('resync'));
+  }
+
+  #setStatus(status) {
+    if (status === this.status) return;
+    this.status = status;
+    this.dispatchEvent(new Event('status'));
+  }
+}
+
+// --- what's installed, from %docket --------------------------------------
+
+const hexColor = (ux) =>
+  '#' + String(ux).replace(/^0x/, '').replaceAll('.', '').padStart(6, '0').slice(-6);
+
+function toApp(desk, charge) {
+  const state = Object.keys(charge.chad ?? {})[0];
+  const site = charge.href?.site;
+  return {
+    id: desk,
+    title: charge.title?.trim() || desk,
+    info: charge.info,
+    version: charge.version,
+    license: charge.license,
+    website: charge.website,
+    color: hexColor(charge.color),
+    image: charge.image || null,
+    url: site ?? `/apps/${charge.href?.glob?.base}/`,
+    routed: !site, // glob apps take a deep link after their base url
+    state: { install: 'installing', suspend: 'paused', hung: 'broken' }[state] ?? 'ready',
+    error: state === 'hung' ? charge.chad.hung : null,
+  };
+}
+
+export class Apps extends EventTarget {
+  all = new Map();
+
+  constructor(ship) {
+    super();
+    this.ship = ship;
+  }
+
+  async start() {
+    await this.load();
+    this.ship.subscribe('docket', '/charges', (fact) => this.#update(fact));
+    this.ship.addEventListener('resync', () => this.load().catch(console.warn));
+  }
+
+  async load() {
+    this.#update(await this.ship.scry('docket', '/charges'));
+  }
+
+  #update(fact) {
+    if (fact.initial) {
+      this.all = new Map(
+        Object.entries(fact.initial).map(([desk, charge]) => [desk, toApp(desk, charge)])
+      );
+    }
+    const added = fact['add-charge'];
+    if (added) this.all.set(added.desk, toApp(added.desk, added.charge));
+    if (fact['del-charge']) this.all.delete(fact['del-charge']);
+    this.all.delete('starscape');
+    this.dispatchEvent(new Event('change'));
+  }
+
+  suspend(id) {
+    return this.ship.poke('hood', 'kiln-suspend', id);
+  }
+  unsuspend(id) {
+    return this.ship.poke('hood', 'kiln-revive', id);
+  }
+  uninstall(id) {
+    return this.ship.poke('docket', 'docket-uninstall', id);
+  }
+  // where every desk came from and what it's waiting for, apps and otherwise
+  desks() {
+    return this.ship.scry('hood', '/kiln/pikes');
+  }
+  async desk(id) {
+    return (await this.desks())[id] ?? null;
+  }
+  // keeps a desk up to date with another ship's, in place of the one it followed.
+  // What a ship passes on as its system is in %kids
+  follow(id, who, as = id) {
+    const system = id === 'base';
+    return this.ship.poke('hood', system ? 'kiln-install' : 'kiln-sync', { local: id, ship: who, desk: system ? 'kids' : as });
+  }
+  unfollow(id, from) {
+    return this.ship.poke('hood', 'kiln-unsync', { local: id, ship: from.ship, desk: from.desk });
+  }
+  // every ship you have an app from, and which: ~ship -> [app]
+  async publishers() {
+    const desks = await this.desks();
+    const from = new Map();
+    for (const app of this.list()) {
+      const who = desks[app.id]?.sync?.ship;
+      if (who && who !== `~${this.ship.name}`) from.set(who, [...(from.get(who) ?? []), app]);
+    }
+    return from;
+  }
+
+  list() {
+    return [...this.all.values()].sort((a, b) => a.title.localeCompare(b.title));
+  }
+}
+
+// --- settings kept on the ship, from %settings -------------------------------
+// Landscape keeps its own there, under its name. We use those for what we have in
+// common, and keep some under our own name.
+
+export class Shared extends EventTarget {
+  #desks = { landscape: {}, starscape: {} };
+
+  constructor(ship) {
+    super();
+    this.ship = ship;
+  }
+
+  async start() {
+    await this.load();
+    for (const desk of Object.keys(this.#desks)) {
+      this.ship.subscribe('settings', `/desk/${desk}`, (fact) => this.#hear(fact['settings-event']));
+    }
+    this.ship.addEventListener('resync', () => this.load().catch(console.warn));
+  }
+
+  async load() {
+    await Promise.all(Object.keys(this.#desks).map(async (desk) => {
+      this.#desks[desk] = (await this.ship.scry('settings', `/desk/${desk}`)).desk;
+    }));
+    this.dispatchEvent(new Event('change'));
+  }
+
+  #hear(event) {
+    const [kind, { desk, 'bucket-key': bucket, 'entry-key': key, value, bucket: whole }] = Object.entries(event)[0];
+    const all = this.#desks[desk];
+    if (kind === 'put-entry') all[bucket] = { ...all[bucket], [key]: value };
+    if (kind === 'del-entry') delete all[bucket]?.[key];
+    if (kind === 'put-bucket') all[bucket] = whole;
+    if (kind === 'del-bucket') delete all[bucket];
+    this.dispatchEvent(new Event('change'));
+  }
+
+  get(bucket, key, desk = 'landscape') {
+    return this.#desks[desk]?.[bucket]?.[key];
+  }
+
+  // shows at once, and goes back if the ship doesn't take it
+  async set(bucket, key, value, desk = 'landscape') {
+    const was = this.get(bucket, key, desk);
+    const show = (now) => this.#hear({ 'put-entry': { desk, 'bucket-key': bucket, 'entry-key': key, value: now } });
+    show(value);
+    try {
+      await this.ship.poke('settings', 'settings-event', { 'put-entry': { desk, 'bucket-key': bucket, 'entry-key': key, value } });
+    } catch (err) {
+      show(was);
+      throw err;
+    }
+  }
+}
+
+// --- notifications, from %hark ---------------------------------------------
+// %hark keeps every one it's ever had, read or not. Clearing them is ours: we note
+// the time of the latest, on the ship, and leave out everything up to it. The bell
+// lists what's left from the apps you hear from there; an app's icon counts all of
+// its own that are unread, as clearing the bell marks what it shows as read.
+
+export class Notices extends EventTarget {
+  #all = [];
+  shows = () => true; // whether the bell lists what a desk sends
+
+  constructor(ship, shared) {
+    super();
+    this.ship = ship;
+    this.shared = shared;
+    shared.addEventListener('change', () => this.dispatchEvent(new Event('change')));
+  }
+
+  get list() {
+    const cleared = Number(this.shared.get('notices', 'cleared', 'starscape') ?? 0);
+    return this.#all.filter((notice) => notice.time > cleared && this.shows(notice.desk));
+  }
+
+  // every desk that has sent one, or one that's unread within the last so many milliseconds
+  desks(within = Infinity) {
+    const since = Date.now() - within;
+    return [...new Set(this.#all.filter((notice) => within === Infinity || (notice.unread && notice.time > since)).map((notice) => notice.desk))];
+  }
+
+  async start() {
+    await this.load();
+    this.ship.subscribe('hark', '/ui', () => this.load().catch(console.warn));
+    this.ship.addEventListener('resync', () => this.load().catch(console.warn));
+  }
+
+  async load() {
+    const skeins = await this.ship.scry('hark', '/all/skeins');
+    this.#all = skeins
+      .map((skein) => ({
+        id: skein.top.id,
+        desk: skein.top.rope.desk,
+        rope: skein.top.rope,
+        link: skein.top.wer,
+        time: skein.time,
+        count: skein.count,
+        unread: skein.unread,
+        text: skein.top.con.map((part) => part.ship ?? part.emph ?? part).join(''),
+      }))
+      .sort((a, b) => b.time - a.time);
+    this.dispatchEvent(new Event('change'));
+  }
+
+  // on the bell, or with a desk, on its icon
+  unread(desk) {
+    return (desk ? this.#all.filter((notice) => notice.desk === desk) : this.list).filter((notice) => notice.unread).length;
+  }
+
+  // a notification is read once you've been to the app it came from
+  seen(desk) {
+    this.#read(this.#all.filter((notice) => notice.unread && notice.desk === desk));
+  }
+  seenOne(notice) {
+    if (notice.unread) this.#read([notice]);
+  }
+  seenAll() {
+    this.#read(this.list.filter((notice) => notice.unread));
+  }
+  async clear() {
+    const [latest] = this.list;
+    if (!latest) return;
+    this.seenAll();
+    await this.shared.set('notices', 'cleared', String(latest.time), 'starscape');
+  }
+
+  #read(list) {
+    if (!list.length) return;
+    for (const notice of list) {
+      notice.unread = false;
+      this.ship.poke('hark', 'hark-action', { 'saw-rope': notice.rope }).catch(console.warn);
+    }
+    this.dispatchEvent(new Event('change'));
+  }
+}
+
+// --- what other ships publish, from %treaty ----------------------------------
+// The first time you look a ship up, your ship asks it for its apps and keeps
+// following what it publishes, as Landscape does.
+
+export class Publishers extends EventTarget {
+  ships = new Map(); // ~ship -> the apps it says it has, as '~ship/desk'
+  #apps = new Map(); // '~ship/desk' -> app
+  #asked = new Map(); // ~ship -> when we asked, until it answers
+  #bad = new Set(); // names that aren't ships
+  #started = false;
+
+  constructor(ship) {
+    super();
+    this.ship = ship;
+  }
+
+  start() {
+    if (this.#started) return;
+    this.#started = true;
+    this.ship.subscribe('treaty', '/allies', (fact) => {
+      if (fact.ini) this.ships = new Map(Object.entries(fact.ini));
+      if (fact.add) this.ships.set(fact.add, []);
+      if (fact.del) this.ships.delete(fact.del);
+      if (fact.new) {
+        this.ships.set(fact.new.ship, fact.new.alliance);
+        this.#asked.delete(fact.new.ship);
+      }
+      this.#changed();
+    });
+    this.ship.subscribe('treaty', '/treaties', (fact) => {
+      for (const treaty of Object.values(fact.ini ?? {})) this.#take(treaty);
+      if (fact.add) this.#take(fact.add);
+      if (fact.del) this.#apps.delete(fact.del);
+      this.#changed();
+    });
+  }
+
+  #take(treaty) {
+    const key = `${treaty.ship}/${treaty.desk}`;
+    this.#apps.set(key, { ...toApp(treaty.desk, treaty), key, from: treaty.ship });
+  }
+
+  #changed() {
+    this.dispatchEvent(new Event('change'));
+  }
+
+  async look(who) {
+    if (this.ships.get(who)?.length || this.#asked.has(who) || this.#bad.has(who)) return;
+    this.#asked.set(who, Date.now());
+    setTimeout(() => this.#changed(), SLOW);
+    try {
+      await this.ship.poke('treaty', 'ally-update-0', { add: who });
+    } catch {
+      this.#asked.delete(who);
+      this.#bad.add(who);
+      this.#changed();
+    }
+  }
+
+  // asking | slow | bad | known
+  status(who) {
+    if (this.#bad.has(who)) return 'bad';
+    const asked = this.#asked.get(who);
+    return asked === undefined ? 'known' : Date.now() - asked >= SLOW ? 'slow' : 'asking';
+  }
+
+  // everything published by a ship, or by every ship you've looked up
+  apps(who = null) {
+    const list = who ? this.ships.get(who) ?? [] : [...this.ships.values()].flat();
+    return list.map((key) => this.#apps.get(key)).filter(Boolean).sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  install(app) {
+    return this.ship.poke('docket', 'docket-install', app.key);
+  }
+}
+const SLOW = 8000;
+
+// --- you --------------------------------------------------------------------
+// Your name and picture, kept by Starscape, where other apps can read them (the
+// guide's #profile) and other people's Starscape can ask for them.
+
+const OURS = '/apps/starscape/picture/';
+
+// a picture's address as we keep it: ours without the ship's address in front,
+// since that changes with where Starscape is opened, and anything odd dropped
+function kept(link) {
+  if (!link) return '';
+  try {
+    const url = new URL(link, location.origin);
+    if (url.pathname.startsWith(OURS)) return url.pathname;
+    return /^https?:$/.test(url.protocol) ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+export class Me extends EventTarget {
+  name = '';
+  picture = ''; // an address, or nothing
+  set = false; // whether one has been saved here yet
+  here = false; // whether Starscape has told us yet
+
+  constructor(ship) {
+    super();
+    this.ship = ship;
+  }
+
+  start() {
+    // after a lost connection this is asked again, and says it all again
+    this.ship.subscribe('starscape', '/profile', (fact) => fact.profile && this.#take(fact.profile));
+  }
+
+  #take(profile) {
+    this.name = profile.name;
+    this.picture = profile.picture;
+    this.set = profile.set;
+    this.here = true;
+    this.dispatchEvent(new Event('change'));
+  }
+
+  // changes: name, picture, either or both
+  save(changes) {
+    return this.#poke('picture' in changes ? { ...changes, picture: kept(changes.picture) } : changes);
+  }
+
+  #poke(profile) {
+    return this.ship.poke('starscape', 'json', { profile });
+  }
+
+  // keeps a picture (a jpeg) on the ship, and gives back its address
+  async upload(jpeg) {
+    const res = await fetch('/apps/starscape/picture', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: jpeg });
+    if (!res.ok) throw new Error(`the ship answered ${res.status}`);
+    return jpeg ? res.text() : '';
+  }
+}
+
+// --- other people ------------------------------------------------------------
+// Who a ship says it is: its Starscape answers ours, which passes it on. Nothing
+// is kept. Each time is a new question, and a ship that's down, or doesn't have
+// Starscape, says nothing. said() is called once, with { name, picture } or
+// { quiet: true }. Gives back a way to stop asking.
+
+const PICTURE = /^(data:image\/jpeg;base64,[A-Za-z0-9+/=]+|https?:\/\/\S+)$/;
+
+export function lookUp(ship, who, said, wait = 10000) {
+  let over = false;
+  let stop = () => {};
+  // leave: whether we still have to stop asking
+  const end = (answer, leave = false) => {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    if (leave) stop();
+    said(answer);
+  };
+  const timer = setTimeout(() => end({ quiet: true }, true), wait);
+  stop = ship.watchOnce('starscape', `/look/${who}`, (fact) => {
+    const look = fact?.look;
+    if (!look) return;
+    if (look.gone) return end({ quiet: true });
+    end({ name: String(look.name ?? ''), picture: PICTURE.test(look.picture ?? '') ? look.picture : '' });
+  }, () => end({ quiet: true }));
+  return () => {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    stop();
+  };
+}

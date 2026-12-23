@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>For app developers</title>
+<style>
+  :root { --paper: #fff; --ink: #1c2529; --soft: #5f6d74; --line: #d5dce0; --code: #f1f4f5; }
+  @media (prefers-color-scheme: dark) { :root { --paper: #151c20; --ink: #e9eff1; --soft: #94a3aa; --line: #37434a; --code: #0e1316; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.6 Inter, system-ui, sans-serif; }
+  main { max-width: 740px; margin: 0 auto; padding: 36px 24px 72px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; }
+  h2 { font-size: 20px; margin: 44px 0 8px; scroll-margin-top: 16px; }
+  h3 { font-size: 15px; margin: 26px 0 6px; }
+  a { color: inherit; text-underline-offset: 2px; }
+  p, ul, ol { margin: 0 0 12px; max-width: 66ch; }
+  ul, ol { padding-left: 20px; }
+  li { margin-bottom: 5px; }
+  code { font: 13px/1.55 ui-monospace, "SF Mono", Menlo, monospace; }
+  :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--code); }
+  pre { margin: 0 0 14px; padding: 13px 15px; overflow: auto; background: var(--code); border: 1px solid var(--line); border-radius: 7px; }
+  table { border-collapse: collapse; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+  td { vertical-align: top; }
+  th, td { padding: 6px 26px 6px 0; text-align: left; border-bottom: 1px solid var(--line); }
+  th { color: var(--soft); font-weight: 500; }
+  .try { width: 264px; height: 172px; min-width: 172px; min-height: 80px; max-width: 100%; max-height: 460px; resize: both; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; margin-bottom: 8px; padding: 0 0 14px; }
+  .try iframe { display: block; width: 100%; height: 100%; border: 0; color-scheme: inherit; }
+  .note { color: var(--soft); font-size: 13.5px; }
+  .try.page { width: 100%; height: 400px; min-height: 200px; max-height: 900px; resize: vertical; padding: 0; }
+  .swatches td:first-child { width: 28px; padding-right: 10px; }
+  .swatch { display: inline-block; width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--line); vertical-align: -4px; }
+  .glyphs { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 18px; margin: 4px 0 14px; }
+  .glyphs figure { margin: 0; display: grid; justify-items: center; align-content: start; gap: 4px; font-size: 12px; color: var(--soft); }
+  .glyphs svg { width: 20px; height: 20px; padding: 7px; box-sizing: content-box; border: 1px solid var(--line); border-radius: 7px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--ink); }
+  .glyphs .big { width: 120px; height: 120px; padding: 0; stroke-width: .3; background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 6px 6px; background-position: -0.5px -0.5px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 52px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Your app in Starscape</h1>
+  <p>Your app works as it is: people get your icon, the image and color from your docket file, with a count of unread notifications from <code>%hark</code>. It’s the same icon at every size, only bigger, until it’s big enough to be your app. Its window’s title bar shows the icon your page gives a browser tab, its <code>&lt;link rel="icon"&gt;</code>, if it has one. Here is what you can add.</p>
+  <table>
+    <tr><th>If your app</th><th>Use</th></tr>
+    <tr><td>Has one thing to show, like today’s verse, a score or the time</td><td><a href="#icon">A live icon</a></td></tr>
+    <tr><td>Has more to show, or something to press</td><td><a href="#card">A card</a></td></tr>
+    <tr><td>Has news for someone, like a message or their turn</td><td><a href="#notify">Notifications</a></td></tr>
+    <tr><td>Has calls, games or anything going on right now</td><td><a href="#active">Active notifications</a></td></tr>
+    <tr><td>Makes calls, plays music, moves files, or is a wallet</td><td><a href="#tray">Icons on the right</a></td></tr>
+    <tr><td>Has something to keep in sight all day, like a timer or a status</td><td><a href="#own">An icon of your own</a></td></tr>
+    <tr><td>Has conversations</td><td><a href="#chats">The chat bubble</a></td></tr>
+    <tr><td>Has settings</td><td><a href="#settings">A page in Settings</a></td></tr>
+    <tr><td>Needs a name and picture for the person using it</td><td><a href="#profile">Your profile</a></td></tr>
+    <tr><td>Has something to do with other people, like a message or an invite</td><td><a href="#person">A button for people</a></td></tr>
+    <tr><td>Wants to look at home</td><td><a href="#style">The style guide</a></td></tr>
+  </table>
+  <p>From the icons on the right down, these are the <a href="#availables">availables</a>: places in Starscape that are open to any app.</p>
+  <p>Links need nothing from you. One that leads to another app on the ship, such as <code>/apps/webterm/</code>, opens that app’s window, or brings it forward if it’s open already. This goes for <code>window.open</code> too. Other sites, files, and links within your own app open as they do anywhere else.</p>
+
+  <h2 id="icon">A live icon</h2>
+  <p>Set the image in your docket to an address your agent serves, instead of a picture:</p>
+  <pre><code>image+'/verse/verse'</code></pre>
+  <p>Draw what you like when it’s asked for. Starscape asks when it opens, every five minutes, when someone comes back to its tab, and when you notify them. An SVG stays sharp at every size. Answer with an <code>image/</code> content type; anything else is ignored and the last one stays.</p>
+  <h3>An icon that tells the time</h3>
+  <p>A clock shouldn’t have to be asked every minute. If your icon is an SVG that uses the CSS variable <code>--local-minutes</code>, Starscape gives it the minutes since midnight, from 0 to 1439, and gives them again each minute, in the browser, with no more requests to your ship. Every copy of your icon, in the bar, the list of apps and on the desktop, changes at the same moment, and it’s put right as soon as someone comes back to the tab or wakes their computer.</p>
+  <pre><code>&lt;svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"&gt;
+  &lt;style&gt;
+    :root { --local-minutes: 0; }  /* what other places show */
+    .hand { transform-origin: 16px 16px; }
+    .hours { transform: rotate(calc(var(--local-minutes) * 0.5deg)); }
+    .minutes { transform: rotate(calc(var(--local-minutes) * 6deg)); }
+  &lt;/style&gt;
+  &lt;circle cx="16" cy="16" r="15" fill="#fff"/&gt;
+  &lt;path class="hand hours" d="M16 16V9" stroke="#000" stroke-width="2.4" stroke-linecap="round"/&gt;
+  &lt;path class="hand minutes" d="M16 16V5" stroke="#000" stroke-width="1.6" stroke-linecap="round"/&gt;
+&lt;/svg&gt;</code></pre>
+  <p>It’s the time where the person is. To show another place’s, answer with a header naming its time zone: <code>X-Starscape-Time-Zone: Asia/Tokyo</code>. A name the browser doesn’t know is ignored.</p>
+
+  <h2 id="card">A card</h2>
+  <p>A card is a small live page of your own. It takes over from your icon when someone makes it bigger on the desktop.</p>
+  <ol>
+    <li>Make a small page, such as <code>card.html</code>, and put it next to your app’s main page.</li>
+    <li>Point to it from the <code>&lt;head&gt;</code> of the main page:</li>
+  </ol>
+  <pre><code>&lt;link rel="card" href="card.html"&gt;</code></pre>
+  <p>That’s all. It works whether your files are in a glob or your agent serves them itself. The address can be anything on your ship, so <code>href="/apps/yours?view=card"</code> is fine too. While you’re editing, reload Starscape to pick up a change to that line.</p>
+
+  <h3>Sizes</h3>
+  <p>The desktop is a grid. Something dropped on it starts at two cells by two and can be dragged bigger. An icon stays square; a card can be any shape. Your page is exactly the card’s size, so use media queries to decide what to show.</p>
+  <table>
+    <tr><th>Cells along an edge</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr>
+    <tr><td>Pixels</td><td>80</td><td>172</td><td>264</td><td>356</td><td>448</td><td>540</td></tr>
+  </table>
+  <p>One by one is always the icon. One by two, or three by one, is a card. At seven cells along one side, and at least four along the other, it’s your whole app, running in place.</p>
+
+  <h3>What you get</h3>
+  <ul>
+    <li>An ordinary page on your ship’s address, already signed in. <code>fetch</code> and <code>EventSource</code> work as they do in your app.</li>
+    <li><code>prefers-color-scheme</code> follows the person’s light or dark setting.</li>
+    <li>Clicking a link opens your app at that address, or another app if it leads to one. Clicking a button presses it. Clicking anything else opens your app.</li>
+    <li>Clicking a text field types in it. From then until someone clicks elsewhere or presses Escape, your card works like any page, so a form can be filled in and sent.</li>
+    <li>The rest of the time, dragging moves the card and right-clicking opens its menu, so don’t count on scrolling, hovering or dragging inside one.</li>
+  </ul>
+
+  <h3>Rules</h3>
+  <ul>
+    <li>Paint your own background.</li>
+    <li>Use the JSON channel, as <code>@urbit/http-api</code> does by default. Starscape carries it over one shared connection, because a browser allows only six to a ship. If a card holds a connection of its own, such as a noun channel or a long stream, it’s switched off and the reason goes in the console.</li>
+    <li>It may run all day. Wait for updates from your agent instead of asking on a timer.</li>
+  </ul>
+
+  <h3>An example</h3>
+  <p>This one is running on your ship now. Drag its bottom right corner to see it change with size.</p>
+  <div class="try"><iframe src="card-example.html" title="Example card"></iframe></div>
+  <p class="note">Its whole source, from <code>card-example.html</code>:</p>
+  <pre><code id="source"></code></pre>
+
+  <h2 id="notify">Notifications</h2>
+  <p>To say that something happened, tell <code>%hark</code>, as you would for Landscape. It’s listed under the bell until it’s read and counted on your icon, and a click on it opens your app. From your page, poke <code>%hark</code> with mark <code>hark-action-1</code>:</p>
+  <pre><code>{
+  "new-yarn": {
+    "all": true,
+    "desk": true,
+    "rope": { "group": null, "channel": null, "desk": "pong", "thread": "/game/7" },
+    "con": [{ "ship": "~bus" }, " made a move"],
+    "wer": "/apps/pong/game/7",
+    "but": null
+  }
+}</code></pre>
+  <p>From an agent:</p>
+  <pre><code>=/  yarn
+  :*  (end 7 (shas %pong eny.bowl))
+      [~ ~ %pong /game/7]
+      now.bowl
+      ~[[%ship ~bus] ' made a move']
+      /apps/pong/game/7
+      ~
+  ==
+:*  %pass  /hark  %agent  [our.bowl %hark]
+    %poke-as  %hark-action  %noun  !>([%add-yarn &amp; &amp; yarn])
+==</code></pre>
+  <p>The thread, <code>/game/7</code>, groups what belongs together: only the latest of each is shown. The last path, <code>/apps/pong/game/7</code>, is where a click goes. Leave it as your app’s own address if there’s nowhere in particular.</p>
+
+  <h2 id="active">Active notifications</h2>
+  <p>An ordinary notification says something happened. An active one says something is going on: a call, a game, a download. Until it ends it’s listed above the notifications, under the bell, with a light on your icon, and clicking it opens your app. Several at once are listed under their apps, so none hides another.</p>
+  <p>Tell the <code>%starscape</code> agent, with mark <code>%json</code>, from your agent or your page:</p>
+  <pre><code>{
+  "active": {
+    "app": "pong",
+    "id": "game-7",
+    "title": "Pong with ~bus",
+    "text": "6 to 4",
+    "link": "/apps/pong?game=7",
+    "ring": true,
+    "minutes": 10
+  }
+}</code></pre>
+  <table>
+    <tr><th>Field</th><th></th></tr>
+    <tr><td><code>app</code></td><td>Your desk’s name.</td></tr>
+    <tr><td><code>id</code></td><td>Yours to choose, one for each thing that’s going on.</td></tr>
+    <tr><td><code>title</code></td><td>What it is.</td></tr>
+    <tr><td><code>text</code></td><td>Optional. How it’s going.</td></tr>
+    <tr><td><code>link</code></td><td>Optional. Where a click goes, if your app isn’t open yet. If it is, it’s only brought to the front, so a click never ends a call.</td></tr>
+    <tr><td><code>ring</code></td><td>Optional. <code>true</code> when someone is wanted now, like an incoming call. Starscape then shows it in a card above the bar without being asked, unless they’ve turned the bell off. Closing the card doesn’t end it: it stays under the bell until you say it’s over.</td></tr>
+    <tr><td><code>since</code></td><td>Optional. When it started, in milliseconds. Otherwise, when you first sent it.</td></tr>
+    <tr><td><code>minutes</code></td><td>Optional. How long it stays without hearing from you again: 5, unless you say.</td></tr>
+  </table>
+  <p>Send it again with the same <code>id</code> to change it, or just to keep it. When it’s over:</p>
+  <pre><code>{ "done": { "app": "pong", "id": "game-7" } }</code></pre>
+  <p>From an agent:</p>
+  <pre><code>=/  =json
+  %+  frond:enjs:format  'active'
+  %-  pairs:enjs:format
+  :~  ['app' s+'pong']
+      ['id' s+'game-7']
+      ['title' s+'Pong with ~bus']
+  ==
+[%pass /starscape %agent [our.bowl %starscape] %poke %json !>(json)]</code></pre>
+  <p>If Starscape isn’t installed the poke is refused, and nothing else happens.</p>
+
+  <hr>
+  <h2 id="availables">Availables</h2>
+  <p>Places in Starscape that any app can fill:</p>
+  <ul>
+    <li><a href="#tray">The icons on the right</a> of the box at the bottom right: four shared by every app, and <a href="#own">one of your own</a>.</li>
+    <li><a href="#chats">The chat bubble</a>, with other apps’ conversations.</li>
+    <li><a href="#settings">A page in Settings</a>, under <b>From your apps</b>.</li>
+    <li><a href="#profile">Your profile</a>: the name and picture people set in Starscape, for your app to read.</li>
+    <li><a href="#person">A button for people</a> found in the search box.</li>
+  </ul>
+  <p>Each is yours to use or leave. People decide what they see: each app’s icons and chats can be switched off from its right-click menu, under Notifications, and in Settings › Notifications, where every app has a switch for each place it uses. You don’t need to offer one. The <a href="#style">style guide</a> says how to make yours look as if it belongs; following it is up to you.</p>
+  <p>The icons on the right and the chat bubble are on computers. A phone has no room for them, so anything people mustn’t miss should be a <a href="#notify">notification</a> too.</p>
+
+  <h2 id="tray">Icons on the right</h2>
+  <p>The box at the bottom right has four icons for apps to share: <b>Calls</b>, <b>Now playing</b>, <b>Transfers</b> and <b>Wallet</b>. Each one stays hidden until an app on the ship puts something in it, and goes again when none has. A click opens a list of what each app put there, under its name, with your buttons. People can keep your app out of an icon from its right-click menu.</p>
+  <p>Tell the <code>%starscape</code> agent, with mark <code>%json</code>, from your agent or your page:</p>
+  <pre><code>{
+  "tray": {
+    "kind": "calls",
+    "app": "noltbook",
+    "lit": true,
+    "ring": true,
+    "rows": [
+      {
+        "id": "call-4",
+        "title": "~bus is calling",
+        "text": "From the Friday note",
+        "link": "/apps/noltbook?note=4",
+        "actions": [
+          { "id": "answer", "label": "Answer" },
+          { "id": "decline", "label": "Decline" }
+        ]
+      }
+    ]
+  }
+}</code></pre>
+  <table>
+    <tr><th>Field</th><th></th></tr>
+    <tr><td><code>kind</code></td><td><code>calls</code>, <code>music</code>, <code>transfers</code> or <code>wallet</code>. Or <code>own</code> for <a href="#own">your own icon</a>, or <code>chats</code> for <a href="#chats">the chat bubble</a>.</td></tr>
+    <tr><td><code>app</code></td><td>Your desk’s name.</td></tr>
+    <tr><td><code>agent</code></td><td>Optional. The agent that hears about button presses. Your desk’s name, unless you say.</td></tr>
+    <tr><td><code>count</code></td><td>Optional. A number on the icon, like missed calls or payments waiting to be signed.</td></tr>
+    <tr><td><code>lit</code></td><td>Optional. <code>true</code> puts a green light on the icon: on a call, playing, moving.</td></tr>
+    <tr><td><code>ring</code></td><td>Optional. <code>true</code> opens the icon’s list by itself, once, as for a call coming in. Not if someone has turned the bell off.</td></tr>
+    <tr><td><code>rows</code></td><td>Optional. What the list shows, up to 20. Each has an <code>id</code>, a <code>title</code>, and optionally <code>text</code>, a <code>link</code> (where a click on it goes, if your app isn’t open), a <code>progress</code> from 0 to 1 (drawn as a bar), and up to 3 <code>actions</code>, each an <code>id</code> and a <code>label</code>.</td></tr>
+    <tr><td><code>minutes</code></td><td>Optional. Without it, what you put there stays until you take it away. With it, it goes after that many minutes unless you send it again, so a crash leaves nothing behind.</td></tr>
+  </table>
+  <p>Each time you send it, it replaces everything your app had in that icon. To take it all away:</p>
+  <pre><code>{ "untray": { "kind": "calls", "app": "noltbook" } }</code></pre>
+  <p>When someone presses one of your buttons, your agent is poked with mark <code>%json</code>, so it has to take that mark:</p>
+  <pre><code>{ "starscape": { "kind": "calls", "row": "call-4", "action": "answer" } }</code></pre>
+  <p>Do what was asked, and send the icon again to show how things stand now. From an agent:</p>
+  <pre><code>=/  =json
+  %+  frond:enjs:format  'tray'
+  %-  pairs:enjs:format
+  :~  ['kind' s+'music']
+      ['app' s+'radio']
+      ['lit' b+&amp;]
+      :-  'rows'
+      :~  %a
+          %-  pairs:enjs:format
+          :~  ['id' s+'now']
+              ['title' s+'Clair de lune']
+              ['text' s+'Debussy']
+              ['actions' a+~[(pairs:enjs:format ~[['id' s+'pause'] ['label' s+'Pause']])]]
+          ==
+      ==
+  ==
+[%pass /starscape %agent [our.bowl %starscape] %poke %json !>(json)]</code></pre>
+  <p>Your app needs nothing at all for one more of them: while it uses the microphone, the camera or screen sharing in a Starscape window or card, a light in the same box says so, and a click on it takes people to your window.</p>
+
+  <h3 id="own">An icon of your own</h3>
+  <p>When none of the four fits, your app can have an icon of its own in the same box, after them. It works like the others, with kind <code>own</code> and two more fields:</p>
+  <pre><code>{
+  "tray": {
+    "kind": "own",
+    "app": "timer",
+    "title": "Timer",
+    "icon": "M10 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM10 7.5V11l2 1.5M8 2.5h4",
+    "lit": true,
+    "rows": [{ "id": "tea", "title": "Tea", "text": "2:40 left", "progress": 0.45,
+               "actions": [{ "id": "stop", "label": "Stop" }] }]
+  }
+}</code></pre>
+  <table>
+    <tr><th>Field</th><th></th></tr>
+    <tr><td><code>icon</code></td><td>Optional. The drawing, as the <code>d</code> of an SVG path on a 20 by 20 grid: see <a href="#style-icons">icons</a> in the style guide. Without it, your docket icon is shown, small.</td></tr>
+    <tr><td><code>title</code></td><td>Optional. Its name, shown on hover and over its list. Your app’s name, unless you say.</td></tr>
+  </table>
+  <p>An app has one icon of its own. Its list shows your rows and buttons alone, without your name over them, with a button to open your app. <code>count</code>, <code>lit</code>, <code>ring</code> and <code>minutes</code> work as above. Keep it for what people want in sight all day; for news, use a <a href="#notify">notification</a>.</p>
+
+  <h2 id="chats">The chat bubble</h2>
+  <p>The bubble at the bottom right is shared by every app with conversations. Your chats are listed under your app’s name, and your count is added to the number on the bubble. It shows once any app has put its chats there. Send kind <code>chats</code>:</p>
+  <pre><code>{
+  "tray": {
+    "kind": "chats",
+    "app": "noltbook",
+    "count": 3,
+    "rows": [
+      {
+        "id": "dm-bus",
+        "title": "~bus",
+        "text": "See you at six",
+        "picture": "/apps/noltbook/avatar/~bus",
+        "time": 1766300000000,
+        "unread": 2,
+        "link": "/apps/noltbook?dm=~bus"
+      }
+    ]
+  }
+}</code></pre>
+  <table>
+    <tr><th>Field</th><th></th></tr>
+    <tr><td><code>count</code></td><td>Unread messages, added to the bubble’s number.</td></tr>
+    <tr><td><code>rows</code></td><td>Conversations, newest first, up to 20. Each has an <code>id</code>, a <code>title</code> (who, or where), and optionally <code>text</code> (the latest message), a <code>picture</code>, a <code>time</code> in milliseconds, a number <code>unread</code>, and a <code>link</code> to open your app at.</td></tr>
+    <tr><td><code>picture</code></td><td>An address on your ship or the web, or a color such as <code>#4a7bd0</code>. Without one, the first letter of the title on gray.</td></tr>
+  </table>
+  <p>A click on a conversation opens your app at its <code>link</code>, or brings it forward if it’s open. The bubble never opens by itself, so <code>ring</code> is ignored here, and so are buttons. Send it again whenever something changes; it replaces what you sent last. People can keep your chats out of the bubble from its right-click menu.</p>
+
+  <h2 id="settings">A page in Settings</h2>
+  <p>Settings has a list of pages down its side. Under <b>From your apps</b>, your app can have one. Make a page, such as <code>settings.html</code>, and point to it from the <code>&lt;head&gt;</code> of your main page, as for a card:</p>
+  <pre><code>&lt;link rel="settings" href="/apps/timer/settings.html" title="Timer"&gt;</code></pre>
+  <p>The <code>title</code> is its name in the list, your app’s name unless you say. The address is read as your page’s own links are, so a short one like <code>settings.html</code> works if your page’s address ends in a <code>/</code> or it has a <code>&lt;base&gt;</code>; the whole path always works. Settings looks for the line each time it opens, so reload Starscape, or close Settings and open it again, to pick up a change.</p>
+  <h3>What you get</h3>
+  <ul>
+    <li>An ordinary page on your ship’s address, already signed in, beside Starscape’s own settings. It’s as wide as there is room for, and as tall as your page is: Settings scrolls, so your page doesn’t have to.</li>
+    <li><code>prefers-color-scheme</code> follows the light or dark setting chosen in Starscape.</li>
+    <li>Links work as in a card: one to another app opens it, one to your app opens your app there, and one on the same page stays on it.</li>
+  </ul>
+  <h3>Rules</h3>
+  <ul>
+    <li>Leave the background clear, and add <code>&lt;meta name="color-scheme" content="light dark"&gt;</code>, so the page sits on Settings in light and dark.</li>
+    <li>Don’t size anything by the window’s height (<code>100vh</code>, <code>position: fixed</code>): your page is as tall as it is.</li>
+    <li>Use the JSON channel, as for cards, since it shares Starscape’s connection.</li>
+    <li>Save each change as it’s made, or with a Save button, to your own agent. People should find the same settings in your app.</li>
+  </ul>
+  <h3>An example</h3>
+  <p>This one uses the <a href="#style">style guide’s</a> stylesheet. It keeps nothing.</p>
+  <div class="try page"><iframe src="settings-example.html" title="Example settings"></iframe></div>
+  <p class="note">Its whole source, from <code>settings-example.html</code>:</p>
+  <pre><code id="settings-source"></code></pre>
+
+  <h2 id="profile">Your profile</h2>
+  <p>People set a name and a picture in Starscape’s Profile, opened from their sigil. Your app can use them instead of asking again. Read them once, or hear every change. From your page:</p>
+  <pre><code>const { profile } = await (await fetch('/~/scry/starscape/profile.json')).json();</code></pre>
+  <p>or watch <code>/profile</code> on <code>%starscape</code> over the JSON channel, which sends it now and after every change. From your agent:</p>
+  <pre><code>[%pass /profile %agent [our.bowl %starscape] %watch /profile]</code></pre>
+  <p>Each time, a <code>%json</code> fact:</p>
+  <pre><code>{"profile": {
+  "ship":    "~sampel-palnet",
+  "name":    "Sam",
+  "picture": "/apps/starscape/picture/0v1a2b.jpg",
+  "set":     true
+}}</code></pre>
+  <table>
+    <tr><th>Field</th><th>What it is</th></tr>
+    <tr><td><code>name</code></td><td>What they’d like to be called, or <code>""</code>. Show their ship’s name then.</td></tr>
+    <tr><td><code>picture</code></td><td>An address, on the ship or another site, or <code>""</code>. Show their sigil then: <code>/apps/starscape/sigil/~sampel-palnet.svg</code> draws it.</td></tr>
+    <tr><td><code>set</code></td><td><code>false</code> until a name or picture has been saved.</td></tr>
+  </table>
+  <p>It’s for reading. Only Starscape’s own page changes it, and only your own ship can read it. If Starscape isn’t installed, the watch is refused and the read fails, so carry on without it. Other people’s Starscape see the name and picture only when <a href="#person">someone looks them up</a>.</p>
+
+  <h2 id="person">A button for people</h2>
+  <p>Type someone’s ship name in the search box at the top, and Starscape asks their ship who they are: the name and picture from their Starscape. It asks again each time and keeps nothing, so a ship that’s offline, or doesn’t have Starscape, shows only its name and sigil. Under that are buttons: one for the apps they publish, and one from each app on your ship that has something to do with a person. Yours, with a line in your main page’s <code>&lt;head&gt;</code>:</p>
+  <pre><code>&lt;link rel="person" href="/apps/timer/invite/{ship}" title="Invite"&gt;</code></pre>
+  <p><code>{ship}</code> becomes their ship’s name, with its <code>~</code>: <code>/apps/timer/invite/~sampel-palnet</code>. A click opens your app there, or takes it there if it’s already open. The address has to be on the ship, and has to have <code>{ship}</code> in it. The <code>title</code> is the button’s label, beside your icon. Keep it short, up to 24 letters, and make it what the button does: <i>Message</i>, <i>Invite</i>, <i>Play chess</i>, <i>See their card</i>. Your app’s name is used if you leave it out.</p>
+  <ul>
+    <li>The button is there for everyone looked up, whether or not their ship answers, and for the person themselves. If your app can only do something for some people, say so on the page it opens.</li>
+    <li>Starscape passes only the name. Anything else you need, your app asks for itself.</li>
+    <li>Starscape reads the line when it opens, so reload it to pick up a change.</li>
+  </ul>
+
+  <hr>
+  <h2 id="style">Style guide</h2>
+  <p>How Starscape looks, so your parts of it can match. None of it is required.</p>
+
+  <h3>A stylesheet</h3>
+  <p>Everything below is in one file you can use as it is:</p>
+  <pre><code>&lt;link rel="stylesheet" href="/apps/starscape/available.css"&gt;
+&lt;body class="starscape"&gt;</code></pre>
+  <p>It styles only what’s inside <code>class="starscape"</code>, and its colors are named <code>--ss-ink</code>, <code>--ss-soft</code> and so on, so it won’t fight your own. It has headings, text, switches, choices, buttons, boxes to fill in and lists; <a href="#settings">the example</a> shows most of them. It’s there on any ship with Starscape: <a href="available.css">read it</a>, or copy it into your desk.</p>
+
+  <h3>Type</h3>
+  <p>Inter if it’s installed, or else the system’s own sans serif: <code>Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif</code>. For code, <code>ui-monospace, "SF Mono", Menlo, Consolas, monospace</code>. No web fonts: nothing to wait for.</p>
+  <table>
+    <tr><th>Use</th><th>Size</th><th>Weight</th></tr>
+    <tr><td>Text, names, buttons</td><td>14px, line height 1.4</td><td>400; 500 for a setting’s name; 600 for a title in a list</td></tr>
+    <tr><td>What explains something, times, the text under a title</td><td>13px</td><td>400, in the soft color</td></tr>
+    <tr><td>Small labels, such as <b>From your apps</b></td><td>12px</td><td>500, in the soft color</td></tr>
+    <tr><td>Section headings</td><td>14px</td><td>650</td></tr>
+    <tr><td>A page’s title, if it has one</td><td>18px</td><td>650</td></tr>
+  </table>
+  <p>Words: plain and short. Sentence case, not Title Case. Name a switch for what it turns on, and say what it does under it, in one line.</p>
+
+  <h3>Color</h3>
+  <p>Almost everything is ink on the panel, in light or dark. Color is kept for what it means.</p>
+  <table class="swatches">
+    <tr><th></th><th>Name</th><th>Light</th><th>Dark</th><th>For</th></tr>
+    <tr><td><span class="swatch" style="background:light-dark(#1c2529,#e9eff1)"></span></td><td><code>--ss-ink</code></td><td><code>#1c2529</code></td><td><code>#e9eff1</code></td><td>Text, and what’s picked or on</td></tr>
+    <tr><td><span class="swatch" style="background:light-dark(#5f6d74,#94a3aa)"></span></td><td><code>--ss-soft</code></td><td><code>#5f6d74</code></td><td><code>#94a3aa</code></td><td>Text that explains</td></tr>
+    <tr><td><span class="swatch" style="background:light-dark(#fff,#151c20)"></span></td><td><code>--ss-panel</code></td><td><code>#fff</code></td><td><code>#151c20</code></td><td>What Settings and lists are drawn on</td></tr>
+    <tr><td><span class="swatch" style="background:light-dark(rgb(28 37 41/.14),rgb(233 239 241/.15))"></span></td><td><code>--ss-line</code></td><td>ink at 14%</td><td>ink at 15%</td><td>Edges and dividers</td></tr>
+    <tr><td><span class="swatch" style="background:light-dark(rgb(28 37 41/.07),rgb(233 239 241/.1))"></span></td><td><code>--ss-hover</code></td><td>ink at 7%</td><td>ink at 10%</td><td>Under the pointer, and the page you’re on</td></tr>
+    <tr><td><span class="swatch" style="background:light-dark(#1b8a4a,#58d68d)"></span></td><td><code>--ss-go</code></td><td><code>#1b8a4a</code></td><td><code>#58d68d</code></td><td>Going on right now, done</td></tr>
+    <tr><td><span class="swatch" style="background:light-dark(#d9431a,#ff8159)"></span></td><td><code>--ss-alert</code></td><td><code>#d9431a</code></td><td><code>#ff8159</code></td><td>Something’s wrong</td></tr>
+  </table>
+  <p>Corners are 7px, or 5px for something inside something else. Settings pages have 22px at the sides, 20px at the top, and 26px between sections.</p>
+
+  <h3 id="style-icons">Icons</h3>
+  <p><b>Your app’s icon</b>, the image in your docket, is shown from 20px, in a list, to over 500px, on the desktop. Make it square, 512 by 512 or larger, or an SVG; Starscape rounds the corners, so fill it to the edges and keep what matters away from them. A <a href="#icon">live icon</a> follows the same rules. Without an image, your docket color is shown with your name’s first letter.</p>
+  <p><b>Drawings on the right</b>, for <a href="#own">your own icon</a>, are lines on a 20 by 20 grid, drawn 20px wide, 1.5 thick, with round ends and corners and no fill, in the color of the text. Keep them between 2.5 and 17.5 so no line is cut off, and draw them open, as outlines: a filled shape is heavier than its neighbors. One path, so to draw two shapes, start the second with another <code>M</code>. These are Starscape’s own:</p>
+  <div class="glyphs">
+    <figure><svg viewBox="0 0 20 20"><path d="M7.4 3.2 5.3 3C4 2.9 2.9 4 3 5.3c.5 6.3 5.4 11.2 11.7 11.7 1.3.1 2.4-1 2.3-2.3l-.2-2.1-3.3-1.4-1.7 1.7a8.6 8.6 0 0 1-4.3-4.3l1.7-1.7z"/></svg>Calls</figure>
+    <figure><svg viewBox="0 0 20 20"><path d="M7.6 14.6V4.5l8.8-1.8v10.1"/><circle cx="5.4" cy="14.6" r="2.2"/><circle cx="14.2" cy="12.8" r="2.2"/></svg>Now playing</figure>
+    <figure><svg viewBox="0 0 20 20"><path d="M6.6 16.5v-13M3.4 6.7l3.2-3.2 3.2 3.2M13.4 3.5v13M10.2 13.3l3.2 3.2 3.2-3.2"/></svg>Transfers</figure>
+    <figure><svg viewBox="0 0 20 20"><path d="M14.6 6.4V3.8L3 5v11.2h14V6.4H3M17 9.5h-3.6v3.6H17"/></svg>Wallet</figure>
+    <figure><svg viewBox="0 0 20 20"><path d="M3 3.8h14v9.8H9.2L5.4 17v-3.4H3z"/></svg>Chats</figure>
+    <figure><svg viewBox="0 0 20 20"><path d="M10 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM10 7.5V11l2 1.5M8 2.5h4"/></svg>The timer above</figure>
+    <figure><svg class="big" viewBox="0 0 20 20"><path d="M10 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM10 7.5V11l2 1.5M8 2.5h4"/></svg>On its grid</figure>
+  </div>
+  <p><b>Pictures in the chat bubble</b> are drawn 38px square, with rounded corners: a square picture of 96 by 96 or more is plenty.</p>
+</main>
+<script type="module">
+  const show = async (where, file) => (document.querySelector(where).textContent = (await (await fetch(file)).text()).trim());
+  await Promise.all([show('#source', 'card-example.html'), show('#settings-source', 'settings-example.html')]);
+</script>
+</body>
+</html>
