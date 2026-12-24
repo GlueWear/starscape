@@ -25,6 +25,7 @@
 ::
 ::    Send it again to change it, or just to keep it: it goes away by itself
 ::    after "minutes" (5 if you don't say), so a crash leaves nothing behind.
+::    An app can have up to 20 going at once; one more is refused.
 ::    When it's over:
 ::
 ::      {"done": {"app": "pong", "id": "game-7"}}
@@ -80,6 +81,33 @@
 ::
 ::    More in the guide, at /apps/starscape/guide.html#tray.
 ::
+::    ADDING TO ANOTHER APP. Starscape finds an app's card, its page in
+::    Settings and its button for people in the head of the app's own page,
+::    and its icon in its docket. Another desk on the ship, such as one that
+::    brings several apps together, can add those it hasn't got. Poke this
+::    agent with mark %json:
+::
+::      {"links": {
+::        "app":      "pong",                     the app it's for
+::        "from":     "extras",                   your desk
+::        "card":     "/apps/extras/pong/card.html",
+::        "settings": {"url": "/apps/extras/pong/settings.html",
+::                     "title": "Pong"},
+::        "person":   {"url": "/apps/extras/pong/play/{ship}",
+::                     "title": "Play"},
+::        "icon":     "/apps/extras/pong/icon.svg"
+::      }}
+::
+::    Each is optional, but at least one, and each an address on the ship.
+::    The app's own card, page or button is used where it has one, and its
+::    own icon if that's live. One desk at a time adds to an app: the last
+::    to send. It shows only while that desk is running, and the person can
+::    turn it off in the app's menu. To take it away:
+::
+::      {"unlink": {"app": "pong", "from": "extras"}}
+::
+::    More in the guide, at /apps/starscape/guide.html#links.
+::
 ::    YOUR PROFILE, for app developers. Starscape keeps your name and
 ::    picture. An app that wants them reads them, or hears every change:
 ::
@@ -98,9 +126,12 @@
 ::    once and closes: {"card": {"name": "Sam", "picture": "data:image/jpeg;
 ::    base64,..."}}, the picture itself so it shows wherever they are.
 ::    Nothing of it is kept, here or there: a ship that's down shows nothing.
-::    The page asks for one through its own ship, at /look/~ship.
+::    The page asks for one through its own ship, at /look/~ship. What a
+::    ship publishes is asked the same way, from its %treaty, at
+::    /published/~ship, and is kept nowhere either.
 ::
-/+  default-agent, dbug, server, sigil
+/-  *treaty
+/+  default-agent, dbug, server, sigil, treat=treaty
 |%
 +$  card  card:agent:gall
 +$  thing
@@ -147,7 +178,20 @@
 ::  profile too
 ::
 +$  profile-5  $~([| '' '' &] [set=? name=@t look=@t tlon=?])
-+$  state-any  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6)
+::  links: what one desk, .from, adds to an app: a card, a page in
+::  Settings and a button for people, each with its title, and an icon.
+::  Each an address on the ship, or '' for none
+::
++$  links
+  $:  from=@t
+      card=@t
+      settings=@t
+      settings-title=@t
+      person=@t
+      person-title=@t
+      icon=@t
+  ==
++$  state-any  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6 state-7)
 +$  state-0  [%0 ~]
 ::  picture: your profile picture, a jpeg, if it's kept here
 ::
@@ -162,10 +206,21 @@
   [%5 picture=(unit octs) =things =claims backdrop=(unit octs) profile=profile-5]
 +$  state-6
   [%6 picture=(unit octs) =things =claims backdrop=(unit octs) =profile]
+::  added: what other desks add to apps, by app
+::
++$  state-7
+  $:  %7
+      picture=(unit octs)
+      =things
+      =claims
+      backdrop=(unit octs)
+      =profile
+      added=(map @t links)
+  ==
 --
 ^-  agent:gall
 %-  agent:dbug
-=|  state-6
+=|  state-7
 =*  state  -
 =<
 |_  =bowl:gall
@@ -200,7 +255,9 @@
     :*  %6  picture.old  things.old  claims.old  backdrop.old
         [set.was name.was look.was]
     ==
-  ?>  ?=(%6 -.old)
+  =?  old  ?=(%6 -.old)
+    [%7 picture.old things.old claims.old backdrop.old profile.old ~]
+  ?>  ?=(%7 -.old)
   [~[bind:hc] this(state old)]
 ::
 ++  on-poke
@@ -222,6 +279,13 @@
       =.  claims  (place:hc p.jon)
       :_  this
       [%give %fact ~[/tray] %json !>(show:hc)]~
+    ?:  ?&  ?=([%o *] jon)
+            |((~(has by p.jon) 'links') (~(has by p.jon) 'unlink'))
+        ==
+      ?>  ?=([%o *] jon)
+      =.  added  (declare:hc p.jon)
+      :_  this
+      [%give %fact ~[/links] %json !>(declared:hc)]~
     =.  things  (take:hc jon)
     :_  this
     [%give %fact ~[/active] %json !>(tell:hc)]~
@@ -258,6 +322,11 @@
     :_  this
     [%give %fact ~ %json !>(mine:hc)]~
   ::
+      [%links ~]
+    ?>  =(our src):bowl
+    :_  this
+    [%give %fact ~ %json !>(declared:hc)]~
+  ::
   ::  another ship looking you up: an answer, then it's over
   ::
       [%card ~]
@@ -274,6 +343,16 @@
     ?:  (~(has by wex.bowl) [path who %starscape])  `this
     :_  this
     [%pass path %agent [who %starscape] %watch /card]~
+  ::
+  ::  your page looking at what another ship publishes: we ask its %treaty
+  ::  once, pass on what it says, and keep none of it
+  ::
+      [%published @ ~]
+    ?>  =(our src):bowl
+    =/  who  (slav %p i.t.path)
+    ?:  (~(has by wex.bowl) [path who %treaty])  `this
+    :_  this
+    [%pass path %agent [who %treaty] %watch /alliance]~
   ==
 ::
 ++  on-peek
@@ -283,6 +362,7 @@
     [%x %active ~]  ``json+!>(tell:hc)
     [%x %tray ~]    ``json+!>(show:hc)
     [%x %profile ~]  ``json+!>(mine:hc)
+    [%x %links ~]    ``json+!>(declared:hc)
   ::
       [%x %backdrop ~]
     =/  url=json  ?~(backdrop ~ s+(own-url:hc u.backdrop))
@@ -302,6 +382,9 @@
 ++  on-leave
   |=  =path
   ^-  (quip card _this)
+  ?:  ?=([%published @ ~] path)
+    ?:  (lien ~(val by sup.bowl) |=([* p=^path] =(p path)))  `this
+    [(stop-asking:hc path) this]
   ?.  ?=([%look @ ~] path)  `this
   =/  who  (slav %p i.t.path)
   ?:  (lien ~(val by sup.bowl) |=([* p=^path] =(p path)))  `this
@@ -312,6 +395,7 @@
 ++  on-agent
   |=  [=wire =sign:agent:gall]
   ^-  (quip card _this)
+  ?:  ?=([%published @ *] wire)  [(hear:hc wire sign) this]
   ?.  ?=([%look @ ~] wire)  (on-agent:def wire sign)
   =/  who  (slav %p i.t.wire)
   ?+    -.sign  `this
@@ -357,37 +441,34 @@
   |=  jon=json
   ^-  ^things
   ?>  ?=([%o *] jon)
-  =/  word
-    |=  [from=(map @t json) name=@t]
-    ^-  @t
-    =/  val  (~(get by from) name)
-    ?.  ?=([~ %s *] val)  ''
-    p.u.val
-  =/  count
-    |=  [from=(map @t json) name=@t]
-    ^-  (unit @ud)
-    =/  val  (~(get by from) name)
-    ?.  ?=([~ %n *] val)  ~
-    (rush p.u.val dem)
   =/  done  (~(get by p.jon) 'done')
   ?^  done
     ?>  ?=([%o *] u.done)
-    (~(del by going) [(word p.u.done 'app') (word p.u.done 'id')])
+    (~(del by going) [(cord-at p.u.done 'app' 80) (cord-at p.u.done 'id' 80)])
   =/  new  (~(got by p.jon) 'active')
   ?>  ?=([%o *] new)
-  =/  key  [app=(word p.new 'app') id=(word p.new 'id')]
-  =/  title  (word p.new 'title')
+  =/  key  [app=(cord-at p.new 'app' 80) id=(cord-at p.new 'id' 80)]
+  =/  title  (cord-at p.new 'title' 200)
   ?<  |(=('' app.key) =('' title))
+  ?>  ((sane %tas) app.key)
+  =/  left  going
+  =/  old  (~(get by left) key)
+  ::  up to 20 at once for each app
+  ::
+  ?>  ?|  ?=(^ old)
+          %+  lth
+            (lent (skim ~(tap in ~(key by left)) |=([a=@t *] =(a app.key))))
+          20
+      ==
   =/  since=@da
-    =/  said  (count p.new 'since')
+    =/  said  (num-at p.new 'since')
     ?^  said  (from-unix-ms:chrono:userlib u.said)
-    =/  old  (~(get by going) key)
     ?~(old now.bowl since.u.old)
-  =/  minutes  (min 1.440 (max 1 (fall (count p.new 'minutes') 5)))
-  %+  ~(put by going)  key
+  =/  minutes  (min 1.440 (max 1 (fall (num-at p.new 'minutes') 5)))
+  %+  ~(put by left)  key
   :*  title
-      (word p.new 'text')
-      (word p.new 'link')
+      (cord-at p.new 'text' 300)
+      (cord-at p.new 'link' 1.000)
       =([~ %b &] (~(get by p.new) 'ring'))
       since
       (add now.bowl (mul minutes ~m1))
@@ -509,6 +590,94 @@
       ['title' s+title.claim]
   ==
 ::
+::  +declare: what one desk adds to an app, or with "unlink", takes away. An
+::  unlink from a desk that has since been replaced changes nothing
+::
+++  declare
+  |=  top=(map @t json)
+  ^-  (map @t links)
+  =/  gone  (~(get by top) 'unlink')
+  ?^  gone
+    ?>  ?=([%o *] u.gone)
+    =/  app  (cord-at p.u.gone 'app' 80)
+    =/  had  (~(get by added) app)
+    ?.  ?&  ?=(^ had)
+            =(from.u.had (cord-at p.u.gone 'from' 80))
+        ==
+      added
+    (~(del by added) app)
+  =/  new  (~(got by top) 'links')
+  ?>  ?=([%o *] new)
+  =/  app  (cord-at p.new 'app' 80)
+  =/  from  (cord-at p.new 'from' 80)
+  ?>  &(!=('' app) ((sane %tas) app) !=('' from) ((sane %tas) from))
+  ?>  |((~(has by added) app) (lth ~(wyt by added) 200))
+  =/  card  (here p.new 'card')
+  =/  [settings=@t settings-title=@t]  (titled p.new 'settings' 40)
+  =/  [person=@t person-title=@t]  (titled p.new 'person' 24)
+  ?>  |(=('' person) ?=(^ (find "\{ship}" (trip person))))
+  =/  icon  (here p.new 'icon')
+  ?<  &(=('' card) =('' settings) =('' person) =('' icon))
+  %+  ~(put by added)  app
+  [from card settings settings-title person person-title icon]
+::
+::  +here: an address on the ship from json, or ''
+::
+++  here
+  |=  [top=(map @t json) name=@t]
+  ^-  @t
+  =/  at  (cord-at top name 1.000)
+  ?:  =('' at)  ''
+  =/  next  (cut 3 [1 1] at)
+  ?>  &((starts at '/') !=('/' next) !=(`@`92 next))
+  at
+::
+::  +titled: an address on the ship and its title, from {"url", "title"}
+::
+++  titled
+  |=  [top=(map @t json) name=@t most=@ud]
+  ^-  [@t @t]
+  =/  val  (~(get by top) name)
+  ?.  ?=([~ %o *] val)  ['' '']
+  =/  url  (here p.u.val 'url')
+  ?:  =('' url)  ['' '']
+  [url (cord-at p.u.val 'title' most)]
+::
+::  +declared: what's added to apps, from desks that are running
+::
+++  declared
+  ^-  json
+  =,  enjs:format
+  =/  maybe  |=(a=@t ?:(=('' a) ~ s+a))
+  %+  frond  'links'
+  :-  %a
+  %+  murn  ~(tap by added)
+  |=  [app=@t =links]
+  ^-  (unit json)
+  ?.  (runs from.links)  ~
+  :-  ~
+  %-  pairs
+  :~  ['app' s+app]
+      ['from' s+from.links]
+      ['card' (maybe card.links)]
+      :-  'settings'
+      ?:  =('' settings.links)  ~
+      (pairs ~[['url' s+settings.links] ['title' s+settings-title.links]])
+      :-  'person'
+      ?:  =('' person.links)  ~
+      (pairs ~[['url' s+person.links] ['title' s+person-title.links]])
+      ['icon' (maybe icon.links)]
+  ==
+::
+::  +runs: whether a desk has an agent running
+::
+++  runs
+  |=  syd=@t
+  ^-  ?
+  =/  at=path  /(scot %p our.bowl)/(scot %tas syd)/(scot %da now.bowl)/$
+  =/  dudes  .^((set [dude:gall ?]) %ge at)
+  (lien ~(tap in dudes) |=([* live=?] live))
+::
 ::  +fix: change your profile. Either of name and picture may be left out
 ::
 ++  fix
@@ -557,7 +726,7 @@
   =,  enjs:format
   =/  pic=@t
     =/  at  shown
-    ?.  (starts at '/apps/starscape/picture/')  at
+    ?.  (starts at '/apps/starscape/picture/')  ''
     ?~  picture  ''
     ?:  (gth p.u.picture 300.000)  ''
     (cat 3 'data:image/jpeg;base64,' (en:base64:mimes:html u.picture))
@@ -568,7 +737,8 @@
   ==
 ::
 ::  +heard: what a ship said about itself, checked, for the page that asked.
-::  A picture is its own data or an outside address, and not too big.
+::  A picture comes with the answer, not too big. An address isn't taken: your
+::  browser would fetch it, and whoever runs that site would see you.
 ::
 ++  heard
   |=  [who=@p jon=json]
@@ -582,8 +752,6 @@
     ?&  (lte (met 3 pic) 420.000)
         ?|  =('' pic)
             (starts pic 'data:image/jpeg;base64,')
-            (starts pic 'https://')
-            (starts pic 'http://')
         ==
     ==
   %+  frond  'look'
@@ -592,6 +760,59 @@
       ['name' s+(cord-at top 'name' 64)]
       ['picture' s+?:(fine pic '')]
   ==
+::
+::  +hear: what a ship publishes, for the page that asked: first the list of
+::  its apps, then each one's details from its own ship, each asked once and
+::  left. A refusal of the list is an empty one; a refused app is left out.
+::  Nothing is kept.
+::
+++  hear
+  |=  [=wire =sign:agent:gall]
+  ^-  (list card)
+  ?>  ?=([%published @ *] wire)
+  =/  to=path  /published/[i.t.wire]
+  =/  who  (slav %p i.t.wire)
+  ?+    -.sign  ~
+      %watch-ack
+    ?~  p.sign  ~
+    ?^  t.t.wire  ~
+    :~  [%give %fact ~[to] %json !>((frond:enjs:format 'alliance' a+~))]
+        [%give %kick ~[to] ~]
+    ==
+  ::
+      %fact
+    ?~  t.t.wire
+      ?.  =(%alliance-update-0 p.cage.sign)  ~
+      =/  news  !<(update:alliance q.cage.sign)
+      ?.  ?=(%ini -.news)  ~
+      =/  them  (scag 100 ~(tap in init.news))
+      :*  [%pass wire %agent [who %treaty] %leave ~]
+          :^  %give  %fact  ~[to]
+          json+!>((frond:enjs:format 'alliance' (alliance:enjs:treat (silt them))))
+          %+  turn  them
+          |=  [s=ship d=desk]
+          ^-  card
+          :+  %pass  (weld to /(scot %p s)/[d])
+          [%agent [s %treaty] %watch /treaty/(scot %p s)/[d]]
+      ==
+    ?.  ?=([@ @ ~] t.t.wire)  ~
+    ?.  =(%treaty-0 p.cage.sign)  ~
+    =/  got  !<(treaty q.cage.sign)
+    :~  [%pass wire %agent [(slav %p i.t.t.wire) %treaty] %leave ~]
+        [%give %fact ~[to] %json !>((frond:enjs:format 'treaty' (treaty:enjs:treat got)))]
+    ==
+  ==
+::
+::  +stop-asking: the page has gone, so leave whatever we were still asking
+::
+++  stop-asking
+  |=  to=path
+  ^-  (list card)
+  %+  murn  ~(tap by wex.bowl)
+  |=  [[=wire =ship =term] *]
+  ^-  (unit card)
+  ?.  =(to (scag 2 wire))  ~
+  `[%pass wire %agent [ship term] %leave ~]
 ::
 ::  +gone: a ship that wouldn't say
 ::
@@ -650,7 +871,7 @@
     (keep request.req)
   ?.  ?=(%'GET' method.request.req)
     [[[405 ~] ~] picture]
-  [(serve line) picture]
+  [(serve line header-list.request.req) picture]
 ::
 ::  +keep: take in a new profile picture, or with an empty body, drop it.
 ::
@@ -733,7 +954,7 @@
   (rsh [3 2] (scot %ui (mug data)))
 ::
 ++  serve
-  |=  line=request-line:server
+  |=  [line=request-line:server heads=header-list:http]
   ^-  simple-payload:http
   ?:  ?=([%apps %starscape %sigil @ ~] site.line)
     (draw (slaw %p i.t.t.t.site.line))
@@ -748,13 +969,20 @@
   =/  full=path  (weld base file)
   ?.  .^(? %cu full)
     not-found:gen:server
+  ::  each file has a tag that changes when it does. Browsers keep the file,
+  ::  and ask each time whether the tag still matches, so a commit shows at
+  ::  once while an unchanged file costs only a short answer. Pictures are
+  ::  kept a week without asking.
+  ::
+  =/  tag=@t  (rap 3 '"' (scot %uv .^(@uvI %cz full)) '"' ~)
+  =/  hold=@t  ?:(=(%jpg ext) 'private, max-age=604800' 'private, no-cache')
+  ?:  =(`tag (get-header:http 'if-none-match' heads))
+    [[304 ~[['etag' tag] ['cache-control' hold]]] ~]
   :_  `(as-octs:mimes:html .^(@ %cx full))
   :-  200
   :~  ['content-type' (content-type ext)]
-      ::  pictures keep; code must be fresh after every commit
-      ::
-      :-  'cache-control'
-      ?:(=(%jpg ext) 'private, max-age=604800' 'no-store')
+      ['etag' tag]
+      ['cache-control' hold]
   ==
 ::
 ::  +draw: a sigil in the page's own colors, so it follows light and dark, or in

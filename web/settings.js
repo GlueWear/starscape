@@ -170,6 +170,7 @@ export function makeSettings({ ship, apps, shared, toast, look, guide, hearing, 
     if (!one) return box.append(make('p', { className: 'getting', textContent: 'Getting it…' }));
     const frame = make('iframe', { className: 'theirs', title: `${one.title} settings` });
     frame.dataset.url = frame.src = one.url;
+    if (one.from) box.append(say(`Added to ${one.app.title} by ${one.from}. You can turn it off in ${one.app.title}’s menu.`));
     box.append(frame);
     const here = (link) => link.split('#')[0] === frame.contentWindow.location.href.split('#')[0];
     const mine = new Line(ship, frame.contentWindow, () => mine.held > 0 && console.warn(`${one.app.title}: its page in Settings holds a connection of its own. See ${GUIDE}#settings`),
@@ -204,7 +205,8 @@ export function makeSettings({ ship, apps, shared, toast, look, guide, hearing, 
       console.warn(err);
     }
     found.sort((a, b) => a.title.localeCompare(b.title));
-    const changed = found.map((one) => `${one.app.id} ${one.url} ${one.title}`).join() !== pages.map((one) => `${one.app.id} ${one.url} ${one.title}`).join();
+    const said = (list) => list.map((one) => `${one.app.id} ${one.url} ${one.title} ${one.from}`).join();
+    const changed = said(found) !== said(pages);
     pages = found;
     looked = true;
     if ((changed || page.startsWith('app:')) && body?.isConnected) draw();
@@ -485,6 +487,7 @@ export function makeSettings({ ship, apps, shared, toast, look, guide, hearing, 
       ['settings', 'A page in Settings', 'The app’s own settings, here under From your apps.'],
       ['profile', 'Your profile', 'The name and picture set here, for an app to use instead of asking again.'],
       ['person', 'A button for people', 'Something to do with someone found in the search box, like Message or Invite.'],
+      ['links', 'Adding to another app', 'A card, a page in Settings, a button for people or an icon, from another desk, for an app that hasn’t got its own.'],
       ['style', 'Style guide', 'Fonts, sizes, colors and icons that fit in, and a stylesheet to use if you like.'],
     ];
     const list = (items) => make('dl', { className: 'parts' }, ...items.flatMap(([part, name, what]) => [make('dt', {}, guide(name, part)), make('dd', { textContent: what })]));
@@ -508,6 +511,8 @@ export function makeSettings({ ship, apps, shared, toast, look, guide, hearing, 
     },
     redraw: () => body?.isConnected && draw(),
     freshen: () => body?.isConnected && freshen(),
+    // the apps' own pages may have changed
+    relook: () => body?.isConnected && lookForTheirs(),
     // the window is gone: so is the app's page in it
     closed: () => stopTheirs(),
   };

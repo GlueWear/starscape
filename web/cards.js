@@ -26,6 +26,9 @@
 //        <link rel="settings" href="settings.html">
 //        <link rel="person" href="/apps/yours/people/{ship}" title="Say hi">
 //
+// Another desk on the ship can add any of these, and an icon, to an app that
+// hasn't got its own (see app/starscape.hoon, and Added below).
+//
 // What you can count on in a card:
 //  - It's an ordinary page on your ship's address, already signed in. fetch and
 //    EventSource reach the ship as they do in your app.
@@ -103,8 +106,51 @@ export function findLinks(app) {
   return found.get(key);
 }
 
-// the address of an app's card, or null if it doesn't have one
-export const findCard = (app) => findLinks(app).then((links) => links.card);
+// What other desks add to apps, by app: { from, card, settings, person, icon },
+// each null if not added; settings and person as findLinks gives them. The ship
+// gives only those from a desk that's running.
+export class Added extends EventTarget {
+  #all = new Map();
+
+  constructor(ship) {
+    super();
+    this.ship = ship;
+  }
+
+  start() {
+    this.ship.subscribe('starscape', '/links', (fact) => this.#hear(fact));
+  }
+
+  // again, as a desk may have stopped
+  async load() {
+    this.#hear(await this.ship.scry('starscape', '/links'));
+  }
+
+  get(id) {
+    return this.#all.get(id) ?? null;
+  }
+
+  #hear(fact) {
+    const here = (path) => {
+      if (!path) return null;
+      const url = new URL(path, location.origin);
+      return url.origin === location.origin ? url.href : null;
+    };
+    const was = JSON.stringify([...this.#all]);
+    this.#all = new Map((fact?.links ?? []).map((one) => {
+      const settings = here(one.settings?.url);
+      const person = here(one.person?.url) && one.person.url.includes(WHO) ? one.person.url : null;
+      return [one.app, {
+        from: one.from,
+        card: here(one.card),
+        settings: settings && { url: settings, href: one.settings.url, title: one.settings.title?.trim() ?? '' },
+        person: person && { title: one.person.title?.trim() ?? '', href: person, at: (who) => new URL(person.replaceAll(WHO, who), location.origin).href },
+        icon: here(one.icon) && one.icon,
+      }];
+    }));
+    if (JSON.stringify([...this.#all]) !== was) this.dispatchEvent(new Event('change'));
+  }
+}
 
 const PRESSED = 'a[href], button, input, textarea, select, summary, label, [role="button"], [contenteditable=""], [contenteditable="true"]';
 // what you type in, as opposed to press

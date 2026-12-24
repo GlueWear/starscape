@@ -62,7 +62,7 @@ export class Find {
     publishers.addEventListener('change', () => this.draw());
     this.text.addEventListener('focus', () => this.open());
     this.text.addEventListener('input', () => {
-      this.#who = null;
+      this.#leave();
       this.#picked = 0;
       this.#more.clear();
       this.draw();
@@ -96,7 +96,7 @@ export class Find {
     $('find').classList.remove('on');
     $('found').hidden = true;
     this.text.value = '';
-    this.#who = null;
+    this.#leave();
     this.#picked = 0;
     this.#more.clear();
     this.#stopAsking();
@@ -104,12 +104,19 @@ export class Find {
   }
 
   visit(who) {
+    if (this.#who !== who) this.#leave();
     this.#who = who;
     this.#picked = 0;
     this.#more.clear();
     this.text.value = who;
     this.publishers.look(who);
     this.draw();
+  }
+
+  // done with a ship's apps: what it said is forgotten
+  #leave() {
+    if (this.#who) this.publishers.forget(this.#who);
+    this.#who = null;
   }
 
   // what the app says about itself, from its publisher's docket, then our word on it
@@ -174,8 +181,9 @@ export class Find {
   #start() {
     return [
       ['', [make('p', { textContent: 'Type the name of an app, or a ship’s name to see who it is and what it publishes.' })]],
-      ['Publishers of your apps', [...this.#makers.keys()].sort().map((who) => this.#ship(who))],
-      ['Others you’ve looked up', this.#known().filter((who) => !this.#makers.has(who)).map((who) => this.#ship(who))],
+      // most of your apps first
+      ['Publishers of your apps', [...this.#makers].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b)).map(([who]) => this.#ship(who))],
+      ['Other publishers', this.#known().filter((who) => !this.#makers.has(who)).map((who) => this.#ship(who))],
     ];
   }
 
@@ -215,17 +223,16 @@ export class Find {
 
   #published(who) {
     const list = this.publishers.apps(who);
-    const listed = this.publishers.ships.get(who)?.length ?? 0;
+    const listed = this.publishers.listed(who);
     const own = who === `~${this.ship.name}`;
     const status = this.publishers.status(who);
     const note = {
-      bad: 'There is no ship by that name.',
       asking: 'Asking for its apps…',
       slow: 'It hasn’t sent its apps yet. It may be offline, or it may not publish any.',
-      known: listed > list.length ? 'Getting the details…' : listed ? '' : 'It doesn’t publish any apps.',
+      known: this.publishers.waiting(who) ? 'Getting the details…' : listed || list.length ? '' : 'It doesn’t publish any apps.',
     }[status];
     return [
-      ['', status === 'bad' ? [] : [this.#person(who)]],
+      ['', [this.#person(who)]],
       [list.length ? 'Apps it publishes' : '', list.map((app) => this.#app(app))],
       ['', note && !own ? [make('p', { textContent: note })] : []],
       ['', own && !list.length ? [make('p', { textContent: 'That’s your own ship. Your apps are in the bar and the star’s list.' })] : []],

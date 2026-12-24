@@ -76,7 +76,7 @@ export function inkOn(color) {
 
 const OFTEN = 5 * 60 * 1000;
 const live = new Map(); // address -> { src, bytes, asked }
-const isLive = (image) => /^\/(?!\/)/.test(image ?? '');
+export const isLive = (image) => /^\/(?!\/)/.test(image ?? '');
 
 async function fetchIcon(image) {
   const now = live.get(image) ?? { src: image, bytes: null };

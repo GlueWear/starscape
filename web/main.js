@@ -1,10 +1,10 @@
-import { $, make, icon, ago, askFirst, freshenIcons, keepIconsFresh, atEdge } from './dom.js';
+import { $, make, icon, ago, askFirst, freshenIcons, keepIconsFresh, atEdge, isLive } from './dom.js';
 import { Ship, Apps, Shared, Notices, Publishers, Me, lookUp } from './ship.js';
 import { Active } from './active.js';
 import { Windows } from './windows.js';
 import { carry, isCarrying, sideways } from './drag.js';
 import { Board, STANDARD, isApp } from './board.js';
-import { Card, findCard, findLinks, GUIDE } from './cards.js';
+import { Card, Added, findLinks, GUIDE } from './cards.js';
 import { Find } from './find.js';
 import { renderProfile } from './profile.js';
 import { makeSettings, updatesFrom } from './settings.js';
@@ -39,6 +39,7 @@ const START = {
   desk: [], // what's on the desktop: { id, x, y, w, h }, in cells
   iconic: [], // apps that stay an icon there even though they have a card
   trayOff: [], // apps kept out of an icon on the right, as 'app/kind'
+  addOff: [], // apps that don't take what another desk adds to them
   dock: [':star', ':sigil'], // a phone's row at the bottom: these and apps, four at most
 };
 const prefs = {
@@ -66,7 +67,7 @@ document.body.classList.toggle('phone', PHONE);
 const OWN = ['order', 'out', 'desk', 'iconic', 'dock']; // what a phone keeps for itself
 // what each is called on the ship, in the bucket 'layout', or 'phone'
 const NAMES = {
-  background: 'background', theme: 'theme', quiet: 'quiet', bellOff: 'bell-off', order: 'order', out: 'out', desk: 'desk', iconic: 'iconic', trayOff: 'tray-off',
+  background: 'background', theme: 'theme', quiet: 'quiet', bellOff: 'bell-off', order: 'order', out: 'out', desk: 'desk', iconic: 'iconic', trayOff: 'tray-off', addOff: 'add-off',
   ...(PHONE ? { dock: 'dock' } : {}),
 };
 const bucket = (key) => (PHONE && OWN.includes(key) ? 'phone' : 'layout');
@@ -150,6 +151,7 @@ function adopt() {
   save();
   if (!changed.size) return;
   if (changed.has('desk')) board.items = prefs.desk;
+  if (changed.has('addOff')) apps.redress();
   if (changed.has('iconic')) {
     for (const id of new Set([...wasIconic, ...prefs.iconic])) {
       if (wasIconic.includes(id) === prefs.iconic.includes(id)) continue;
@@ -175,6 +177,7 @@ const notices = new Notices(ship, shared);
 notices.shows = (desk) => onBell(desk);
 const active = new Active(ship);
 const tray = new Tray(ship);
+const added = new Added(ship);
 const me = new Me(ship);
 const windows = new Windows($('windows'), ship);
 windows.phone = PHONE;
@@ -223,6 +226,55 @@ function openApp(app, link) {
   const whole = /^https?:/.test(link ?? '') || (link && appsAt(link.split(/[?#]/)[0]).includes(app));
   const url = whole ? link : link && app.routed ? app.url.replace(/\/$/, '') + link : app.url;
   return windows.open({ id: app.id, title: app.title, url, goto: isDeep(app, url) });
+}
+
+// --- what other desks add to apps ---------------------------------------------
+// A desk can add a card, a page in Settings, a button for people and an icon to
+// an app that hasn't got them (see app/starscape.hoon). The app's own come first.
+
+// what's added to an app, unless it's been turned off there
+const addedTo = (id) => (prefs.addOff.includes(id) ? null : added.get(id));
+// what an app is called, or a desk that isn't one
+const nameOf = (id) => apps.all.get(id)?.title ?? id;
+
+// an app's card, page in Settings and button for people, its own or added. One
+// that's added says where from
+async function linksOf(app) {
+  const own = await findLinks(app);
+  const add = addedTo(app.id);
+  if (!add) return own;
+  const from = (part) => part && { ...part, from: add.from };
+  return {
+    card: own.card ?? add.card,
+    cardFrom: own.card ? null : add.card && add.from,
+    settings: own.settings ?? from(add.settings),
+    person: own.person ?? from(add.person),
+  };
+}
+const cardOf = (app) => linksOf(app).then((links) => links.card);
+
+// the icon added to an app, if its own doesn't draw itself
+apps.iconFor = (app) => (isLive(app.docketImage) ? null : addedTo(app.id)?.icon ?? null);
+
+// what an added icon or page would be in place of: all but the app's own
+async function addedParts(app) {
+  const add = added.get(app.id);
+  if (!add) return [];
+  const own = app.state === 'ready' ? await findLinks(app) : {};
+  return [
+    add.card && !own.card && 'card',
+    add.settings && !own.settings && 'page in Settings',
+    add.person && !own.person && 'button for people',
+    add.icon && !isLive(app.docketImage) && 'icon',
+  ].filter(Boolean);
+}
+
+function setAddOff(id, off) {
+  prefs.addOff = off ? [...new Set([...prefs.addOff, id])] : prefs.addOff.filter((one) => one !== id);
+  save();
+  apps.redress();
+  settings.freshen();
+  settings.relook();
 }
 
 // --- links between apps ------------------------------------------------------
@@ -842,7 +894,7 @@ const systemMark = (id, also = '') =>
 
 // start, stop or replace an app's card to match what's on the desktop
 async function runCard(node, app, small, whole) {
-  const version = `${app.version} ${app.url}`;
+  const version = `${app.version} ${app.url} ${addedTo(app.id)?.card}`;
   let entry = cards.get(app.id);
   if (entry && (entry.version !== version || app.state !== 'ready')) {
     entry.card?.stop();
@@ -858,7 +910,7 @@ async function runCard(node, app, small, whole) {
   if (!entry) {
     entry = { version, url: undefined, card: null };
     cards.set(app.id, entry);
-    const url = await findCard(app);
+    const url = await cardOf(app);
     if (cards.get(app.id) !== entry) return;
     entry.url = url;
     return board.draw();
@@ -930,6 +982,7 @@ function appMenu(app) {
       const off = prefs.trayOff.includes(`${app.id}/${kind}`);
       return [switchName(kind), () => setTrayOff(app.id, kind, !off), !off];
     }),
+    Boolean(added.get(app.id)) && [`Added by ${nameOf(added.get(app.id).from)}`, () => setAddOff(app.id, !prefs.addOff.includes(app.id)), !prefs.addOff.includes(app.id)],
     win && ['Keep running', keep, win.keep],
     null,
     !PHONE && (inBar().includes(app.id) ? ['Remove from bar', () => takeOut(app.id)] : ['Add to bar', () => putInBar(app.id)]),
@@ -998,6 +1051,14 @@ async function uninstall(app) {
   }
 }
 
+// in an app's info: what another desk adds to it
+function addedLine(app, parts) {
+  const from = nameOf(added.get(app.id)?.from);
+  const list = parts.join(' and ').replace(/ and (?=.* and )/g, ', ');
+  const on = !prefs.addOff.includes(app.id);
+  return `${on ? 'Its' : 'Turned off in its menu: its'} ${list}, from ${from}.`;
+}
+
 const infoSpec = (app) => ({
   id: `:info-${app.id}`, title: `${app.title} info`, w: 440, h: 560, render: (body) => renderInfo(body, app.id),
 });
@@ -1012,6 +1073,7 @@ const guide = (text, part) => make('button', {
 async function renderInfo(body, id) {
   let desk = null;
   let card;
+  let parts = [];
   const source = updatesFrom({ ship, apps, toast }, { id, what: apps.all.get(id).title, desk: () => desk, changed: () => load() });
   const draw = () => {
     const app = apps.all.get(id);
@@ -1023,7 +1085,8 @@ async function renderInfo(body, id) {
       Updates: desk && source.node,
       Waiting: desk?.wefts?.length ? `${desk.wefts.length === 1 ? 'An update is' : `${desk.wefts.length} updates are`} held until your ship’s system updates.` : null,
       Website: site,
-      Card: card !== undefined && (card ? 'It has one of its own' : make('span', {}, 'None, so it stays an icon. ', guide('How to make one'))),
+      Card: card !== undefined && (card ? (card.from ? `Added by ${nameOf(card.from)}` : 'It has one of its own') : make('span', {}, 'None, so it stays an icon. ', guide('How to make one'))),
+      Added: parts.length > 0 && addedLine(app, parts),
       License: app.license,
       Desk: `%${id}`,
       Hash: desk?.hash,
@@ -1038,7 +1101,11 @@ async function renderInfo(body, id) {
   };
   const load = async () => {
     const app = apps.all.get(id);
-    [desk, card] = await Promise.all([apps.desk(id).catch(() => null), app?.state === 'ready' ? findCard(app) : undefined]);
+    [desk, card, parts] = await Promise.all([
+      apps.desk(id).catch(() => null),
+      app?.state === 'ready' ? linksOf(app).then((links) => links.card && { from: links.cardFrom }) : undefined,
+      app ? addedParts(app) : [],
+    ]);
     if (body.isConnected) draw();
   };
   const refresh = () => {
@@ -1575,17 +1642,19 @@ function showMenu(e, items, button = null) {
   );
   menu.hidden = false;
   $('dock').classList.toggle('has-menu', Boolean(e.currentTarget.closest?.('#dock')));
-  // at the pointer, but above the bar, or under a button, rather than over what it's about
+  // at the pointer, but above the bar, or under a button, rather than over what it's about;
+  // above the button instead when there's no room under it
   const from = e.currentTarget.getBoundingClientRect?.();
+  const gap = PHONE ? 16 : 5;
   const anchor = e.currentTarget.closest?.('#dock') ? { x: from.left, y: from.top - 14 }
-    : button || !(e.clientX || e.clientY) ? { x: from.left, y: from.bottom + (PHONE ? 16 : 5) }
+    : button || !(e.clientX || e.clientY) ? { x: from.left, y: from.bottom + gap, above: from.top - gap }
       : { x: e.clientX, y: e.clientY };
   let up = null; // which way it went first, so opening a group doesn't move it about
   const place = () => {
     const { width, height } = menu.getBoundingClientRect();
     up ??= anchor.y + height > innerHeight - 8;
     menu.style.left = `${Math.max(8, Math.min(anchor.x, innerWidth - width - 8))}px`;
-    menu.style.top = `${Math.max(8, up ? anchor.y - height : Math.min(anchor.y, innerHeight - height - 8))}px`;
+    menu.style.top = `${Math.max(8, up ? (anchor.above ?? anchor.y) - height : Math.min(anchor.y, innerHeight - height - 8))}px`;
   };
   place();
   menu.querySelector('button')?.focus({ preventScroll: true });
@@ -1657,7 +1726,7 @@ const find = new Find(ship, new Publishers(ship), {
   // what apps on the ship offer to do with someone
   buttons: async (who) => {
     const list = apps.list().filter((app) => app.state === 'ready' && app.url);
-    const links = await Promise.all(list.map((app) => findLinks(app).catch(() => null)));
+    const links = await Promise.all(list.map((app) => linksOf(app).catch(() => null)));
     return list.flatMap((app, i) => {
       const person = links[i]?.person;
       return person ? [{ title: person.title || app.title, app, go: () => openApp(app, person.at(who)) }] : [];
@@ -1785,8 +1854,11 @@ const settings = makeSettings({
   theirs: {
     find: async () => {
       const list = apps.list().filter((app) => app.state === 'ready' && app.url);
-      const links = await Promise.all(list.map((app) => findLinks(app).catch(() => null)));
-      return list.flatMap((app, i) => (links[i]?.settings ? [{ app, url: links[i].settings.url, title: links[i].settings.title || app.title }] : []));
+      const links = await Promise.all(list.map((app) => linksOf(app).catch(() => null)));
+      return list.flatMap((app, i) => {
+        const page = links[i]?.settings;
+        return page ? [{ app, url: page.url, title: page.title || app.title, from: page.from && nameOf(page.from) }] : [];
+      });
     },
     follow: (id, link) => followCard(id, link),
   },
@@ -1912,6 +1984,17 @@ async function start() {
     drawApps();
   });
   tray.addEventListener('change', drawTray);
+  added.addEventListener('change', () => {
+    apps.redress();
+    settings.relook();
+  });
+  // a desk that stops stops adding, so ask again when apps come or go
+  let running = '';
+  apps.addEventListener('change', () => {
+    const now = [...apps.all.values()].map((app) => `${app.id} ${app.state}`).join();
+    if (now !== running && running) added.load().catch(() => {});
+    running = now;
+  });
   media.addEventListener('change', drawMedia);
   me.addEventListener('change', drawMe);
   keepIconsFresh(() => apps.list());
@@ -1935,6 +2018,7 @@ async function start() {
   shared.addEventListener('change', adopt);
   const sharing = shared.start().catch((err) => console.warn('No shared settings', err));
   me.start();
+  added.start();
   drawMe();
   drawSigil().catch(console.warn);
   findOwn();

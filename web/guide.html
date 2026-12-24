@@ -54,6 +54,7 @@
     <tr><td>Has settings</td><td><a href="#settings">A page in Settings</a></td></tr>
     <tr><td>Needs a name and picture for the person using it</td><td><a href="#profile">Your profile</a></td></tr>
     <tr><td>Has something to do with other people, like a message or an invite</td><td><a href="#person">A button for people</a></td></tr>
+    <tr><td>Adds to another app, such as one you bring together with others</td><td><a href="#links">Adding to another app</a></td></tr>
     <tr><td>Wants to look at home</td><td><a href="#style">The style guide</a></td></tr>
   </table>
   <p>From the icons on the right down, these are the <a href="#availables">availables</a>: places in Starscape that are open to any app.</p>
@@ -168,7 +169,7 @@
     <tr><td><code>since</code></td><td>Optional. When it started, in milliseconds. Otherwise, when you first sent it.</td></tr>
     <tr><td><code>minutes</code></td><td>Optional. How long it stays without hearing from you again: 5, unless you say.</td></tr>
   </table>
-  <p>Send it again with the same <code>id</code> to change it, or just to keep it. When it’s over:</p>
+  <p>Send it again with the same <code>id</code> to change it, or just to keep it. An app can have up to 20 going at once; one more is refused. When it’s over:</p>
   <pre><code>{ "done": { "app": "pong", "id": "game-7" } }</code></pre>
   <p>From an agent:</p>
   <pre><code>=/  =json
@@ -191,6 +192,7 @@
     <li><a href="#profile">Your profile</a>: the name and picture people set in Starscape, for your app to read.</li>
     <li><a href="#person">A button for people</a> found in the search box.</li>
   </ul>
+  <p>And another desk can <a href="#links">add to an app</a> what it hasn’t got of its own.</p>
   <p>Each is yours to use or leave. People decide what they see: each app’s icons and chats can be switched off from its right-click menu, under Notifications, and in Settings › Notifications, where every app has a switch for each place it uses. You don’t need to offer one. The <a href="#style">style guide</a> says how to make yours look as if it belongs; following it is up to you.</p>
   <p>The icons on the right and the chat bubble are on computers. A phone has no room for them, so anything people mustn’t miss should be a <a href="#notify">notification</a> too.</p>
 
@@ -351,6 +353,33 @@
     <li>The button is there for everyone looked up, whether or not their ship answers, and for the person themselves. If your app can only do something for some people, say so on the page it opens.</li>
     <li>Starscape passes only the name. Anything else you need, your app asks for itself.</li>
     <li>Starscape reads the line when it opens, so reload it to pick up a change.</li>
+  </ul>
+
+  <h2 id="links">Adding to another app</h2>
+  <p>A card, a page in Settings and a button for people are found in the head of an app’s own page, and its icon in its docket. Another desk on the ship can add those an app hasn’t got: one that brings several apps together, say, and fills in for them. Tell the <code>%starscape</code> agent, with mark <code>%json</code>:</p>
+  <pre><code>{"links": {
+  "app":      "pong",
+  "from":     "extras",
+  "card":     "/apps/extras/pong/card.html",
+  "settings": {"url": "/apps/extras/pong/settings.html", "title": "Pong"},
+  "person":   {"url": "/apps/extras/pong/play/{ship}", "title": "Play"},
+  "icon":     "/apps/extras/pong/icon.svg"
+}}</code></pre>
+  <table>
+    <tr><td><code>app</code></td><td>The app it’s for: its desk.</td></tr>
+    <tr><td><code>from</code></td><td>Your desk.</td></tr>
+    <tr><td><code>card</code></td><td>A <a href="#card">card</a>, as an app’s own would be.</td></tr>
+    <tr><td><code>settings</code></td><td>A <a href="#settings">page in Settings</a> and its title.</td></tr>
+    <tr><td><code>person</code></td><td>A <a href="#person">button for people</a> and its label, with <code>{ship}</code> in the address.</td></tr>
+    <tr><td><code>icon</code></td><td>An icon in place of the one in its docket. It’s asked for again every few minutes, so it can be <a href="#icon">live</a>.</td></tr>
+  </table>
+  <p>Each is optional, but send at least one. Each address has to be on the ship. Send it again to change it, and to take it away:</p>
+  <pre><code>{"unlink": {"app": "pong", "from": "extras"}}</code></pre>
+  <ul>
+    <li>The app’s own come first: its own card, page or button is used where it has one, and its own icon if that’s live.</li>
+    <li>One desk at a time adds to an app: the last to send. An unlink from a desk that has since been replaced changes nothing.</li>
+    <li>It shows only while your desk is running, so nothing is left behind if it’s uninstalled.</li>
+    <li>People see where it came from, in the app’s menu and info, and can turn it off there.</li>
   </ul>
 
   <hr>

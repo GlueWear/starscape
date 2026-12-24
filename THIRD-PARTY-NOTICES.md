@@ -3,9 +3,9 @@
 These parts of Starscape are included under their own licenses, not the MIT
 license in [LICENSE](LICENSE).
 
-- Standard Urbit libraries, marks and docket types: lib/dbug, lib/default-agent,
-  lib/docket, lib/server, lib/skeleton, sur/docket, and the marks in mar/
-  other than jpg and sigil. From [urbit/urbit](https://github.com/urbit/urbit),
+- Standard Urbit libraries, marks, and docket and treaty types: lib/dbug,
+  lib/default-agent, lib/docket, lib/server, lib/skeleton, lib/treaty,
+  sur/docket, sur/treaty, and the marks in mar/ other than jpg and sigil. From [urbit/urbit](https://github.com/urbit/urbit),
   later kept in [tloncorp/landscape](https://github.com/tloncorp/landscape).
   Copyright (c) 2015 Urbit. MIT license; the full text is in
   [licenses/urbit.txt](licenses/urbit.txt).

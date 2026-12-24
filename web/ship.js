@@ -225,6 +225,7 @@ function toApp(desk, charge) {
     website: charge.website,
     color: hexColor(charge.color),
     image: charge.image || null,
+    docketImage: charge.image || null, // image may be another's (see Apps)
     url: site ?? `/apps/${charge.href?.glob?.base}/`,
     routed: !site, // glob apps take a deep link after their base url
     state: { install: 'installing', suspend: 'paused', hung: 'broken' }[state] ?? 'ready',
@@ -234,6 +235,8 @@ function toApp(desk, charge) {
 
 export class Apps extends EventTarget {
   all = new Map();
+  // an icon another desk gives an app, or null (see main.js)
+  iconFor = () => null;
 
   constructor(ship) {
     super();
@@ -260,6 +263,12 @@ export class Apps extends EventTarget {
     if (added) this.all.set(added.desk, toApp(added.desk, added.charge));
     if (fact['del-charge']) this.all.delete(fact['del-charge']);
     this.all.delete('starscape');
+    this.redress();
+  }
+
+  // each app's icon again, after what's given has changed
+  redress() {
+    for (const app of this.all.values()) app.image = this.iconFor(app) ?? app.docketImage;
     this.dispatchEvent(new Event('change'));
   }
 
@@ -442,15 +451,16 @@ export class Notices extends EventTarget {
   }
 }
 
-// --- what other ships publish, from %treaty ----------------------------------
-// The first time you look a ship up, your ship asks it for its apps and keeps
-// following what it publishes, as Landscape does.
+// --- what other ships publish ------------------------------------------------
+// Ships your ship already follows, from Landscape say, are listed by %treaty.
+// Any other is asked when you look at it, through Starscape, and nothing is
+// kept: look somewhere else and it's forgotten. Getting one of its apps asks
+// your %treaty for that app alone, since %docket installs from what it knows.
 
 export class Publishers extends EventTarget {
-  ships = new Map(); // ~ship -> the apps it says it has, as '~ship/desk'
-  #apps = new Map(); // '~ship/desk' -> app
-  #asked = new Map(); // ~ship -> when we asked, until it answers
-  #bad = new Set(); // names that aren't ships
+  ships = new Map(); // ~ship -> the apps it says it has, as '~ship/desk', for ships your ship follows
+  #apps = new Map(); // '~ship/desk' -> app, for those
+  #looking = new Map(); // ~ship -> { keys, apps, asked, ended, stop }: one you're looking at now
   #started = false;
 
   constructor(ship) {
@@ -465,10 +475,7 @@ export class Publishers extends EventTarget {
       if (fact.ini) this.ships = new Map(Object.entries(fact.ini));
       if (fact.add) this.ships.set(fact.add, []);
       if (fact.del) this.ships.delete(fact.del);
-      if (fact.new) {
-        this.ships.set(fact.new.ship, fact.new.alliance);
-        this.#asked.delete(fact.new.ship);
-      }
+      if (fact.new) this.ships.set(fact.new.ship, fact.new.alliance);
       this.#changed();
     });
     this.ship.subscribe('treaty', '/treaties', (fact) => {
@@ -488,34 +495,82 @@ export class Publishers extends EventTarget {
     this.dispatchEvent(new Event('change'));
   }
 
-  async look(who) {
-    if (this.ships.get(who)?.length || this.#asked.has(who) || this.#bad.has(who)) return;
-    this.#asked.set(who, Date.now());
+  look(who) {
+    if (this.ships.get(who)?.length || this.#looking.has(who)) return;
+    const looking = { keys: null, heard: 0, apps: new Map(), asked: Date.now(), ended: false, stop: () => {} };
+    this.#looking.set(who, looking);
     setTimeout(() => this.#changed(), SLOW);
-    try {
-      await this.ship.poke('treaty', 'ally-update-0', { add: who });
-    } catch {
-      this.#asked.delete(who);
-      this.#bad.add(who);
+    looking.stop = this.ship.watchOnce('starscape', `/published/${who}`, (fact) => {
+      if (Array.isArray(fact?.alliance)) {
+        looking.keys = fact.alliance.filter((key) => typeof key === 'string');
+        looking.heard = Date.now();
+        setTimeout(() => this.#changed(), SLOW);
+      }
+      const treaty = fact?.treaty;
+      const key = treaty && `${treaty.ship}/${treaty.desk}`;
+      if (key && looking.keys?.includes(key)) looking.apps.set(key, { ...toApp(treaty.desk, treaty), key, from: treaty.ship });
       this.#changed();
-    }
+    }, () => {
+      looking.ended = true;
+      this.#changed();
+    });
   }
 
-  // asking | slow | bad | known
+  // stop looking at a ship, and forget what it said
+  forget(who) {
+    this.#looking.get(who)?.stop();
+    this.#looking.delete(who);
+  }
+
+  // asking | slow | known
   status(who) {
-    if (this.#bad.has(who)) return 'bad';
-    const asked = this.#asked.get(who);
-    return asked === undefined ? 'known' : Date.now() - asked >= SLOW ? 'slow' : 'asking';
+    const looking = this.#looking.get(who);
+    if (!looking || looking.keys) return 'known';
+    return looking.ended || Date.now() - looking.asked >= SLOW ? 'slow' : 'asking';
   }
 
-  // everything published by a ship, or by every ship you've looked up
+  // how many apps a ship says it has, details or not
+  listed(who) {
+    return this.#looking.get(who)?.keys?.length ?? this.ships.get(who)?.length ?? 0;
+  }
+
+  // whether more of a ship's apps may still come: one that hasn't answered
+  // in a while isn't waited for
+  waiting(who) {
+    const looking = this.#looking.get(who);
+    if (looking && Date.now() - looking.heard >= SLOW) return false;
+    return this.listed(who) > this.apps(who).length;
+  }
+
+  // everything published by a ship, or by every ship your ship follows
   apps(who = null) {
-    const list = who ? this.ships.get(who) ?? [] : [...this.ships.values()].flat();
-    return list.map((key) => this.#apps.get(key)).filter(Boolean).sort((a, b) => a.title.localeCompare(b.title));
+    const looking = who && this.#looking.get(who);
+    const list = looking ? [...looking.apps.values()]
+      : (who ? this.ships.get(who) ?? [] : [...this.ships.values()].flat()).map((key) => this.#apps.get(key)).filter(Boolean);
+    return list.sort((a, b) => a.title.localeCompare(b.title));
   }
 
-  install(app) {
+  async install(app) {
+    if (!this.#apps.has(app.key)) await this.#ask(app.key);
     return this.ship.poke('docket', 'docket-install', app.key);
+  }
+
+  // your %treaty, asked for one app, fetches it and keeps it, as installing needs
+  #ask(key, wait = 30000) {
+    return new Promise((done, fail) => {
+      const timer = setTimeout(() => {
+        stop();
+        fail(new Error(`${key} didn't answer`));
+      }, wait);
+      const stop = this.ship.watchOnce('treaty', `/treaty/${key}`, () => {
+        clearTimeout(timer);
+        stop();
+        done();
+      }, () => {
+        clearTimeout(timer);
+        fail(new Error(`${key} didn't answer`));
+      });
+    });
   }
 }
 const SLOW = 8000;
@@ -586,7 +641,7 @@ export class Me extends EventTarget {
 // Starscape, says nothing. said() is called once, with { name, picture } or
 // { quiet: true }. Gives back a way to stop asking.
 
-const PICTURE = /^(data:image\/jpeg;base64,[A-Za-z0-9+/=]+|https?:\/\/\S+)$/;
+const PICTURE = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/; // sent with the answer, never an address to fetch
 
 export function lookUp(ship, who, said, wait = 10000) {
   let over = false;
