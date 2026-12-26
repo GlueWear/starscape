@@ -3,7 +3,7 @@
   info+'A desktop for your ship.'
   color+0x15.1c20
   image+'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzE1MWMyMCIvPjxwYXRoIHRyYW5zZm9ybT0idHJhbnNsYXRlKDEwIDEwKSBzY2FsZSgyLjUpIiBkPSJNMTYgMC41TDE4LjYxIDEwLjg4TDI0Ljg0IDcuMTZMMjEuMTIgMTMuMzlMMzEuNSAxNkwyMS4xMiAxOC42MUwyNC44NCAyNC44NEwxOC42MSAyMS4xMkwxNiAzMS41TDEzLjM5IDIxLjEyTDcuMTYgMjQuODRMMTAuODggMTguNjFMMC41IDE2TDEwLjg4IDEzLjM5TDcuMTYgNy4xNkwxMy4zOSAxMC44OHoiIGZpbGw9IiNmZmYiLz48L3N2Zz4='
-  version+[0 2 0]
+  version+[0 3 0]
   website+''
   license+'MIT'
   site+/apps/starscape

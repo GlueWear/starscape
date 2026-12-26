@@ -326,7 +326,7 @@
   <pre><code id="settings-source"></code></pre>
 
   <h2 id="profile">Your profile</h2>
-  <p>People set a name and a picture in Starscape’s Profile, opened from their sigil. Your app can use them instead of asking again. Read them once, or hear every change. From your page:</p>
+  <p>People set a name, a picture and a bio in Starscape’s Profile, opened from their sigil. On a ship with Tlon it’s their Tlon profile: Starscape follows it, and a change made in Starscape is made in Tlon too. Your app can use them instead of asking again. Read them once, or hear every change. From your page:</p>
   <pre><code>const { profile } = await (await fetch('/~/scry/starscape/profile.json')).json();</code></pre>
   <p>or watch <code>/profile</code> on <code>%starscape</code> over the JSON channel, which sends it now and after every change. From your agent:</p>
   <pre><code>[%pass /profile %agent [our.bowl %starscape] %watch /profile]</code></pre>
@@ -335,15 +335,19 @@
   "ship":    "~sampel-palnet",
   "name":    "Sam",
   "picture": "/apps/starscape/picture/0v1a2b.jpg",
-  "set":     true
+  "bio":     "",
+  "set":     true,
+  "tlon":    true
 }}</code></pre>
   <table>
     <tr><th>Field</th><th>What it is</th></tr>
     <tr><td><code>name</code></td><td>What they’d like to be called, or <code>""</code>. Show their ship’s name then.</td></tr>
     <tr><td><code>picture</code></td><td>An address, on the ship or another site, or <code>""</code>. Show their sigil then: <code>/apps/starscape/sigil/~sampel-palnet.svg</code> draws it.</td></tr>
-    <tr><td><code>set</code></td><td><code>false</code> until a name or picture has been saved.</td></tr>
+    <tr><td><code>bio</code></td><td>A few lines about them, or <code>""</code>.</td></tr>
+    <tr><td><code>set</code></td><td><code>false</code> until a name, picture or bio has been saved.</td></tr>
+    <tr><td><code>tlon</code></td><td>Whether it’s kept the same as their Tlon profile.</td></tr>
   </table>
-  <p>It’s for reading. Only Starscape’s own page changes it, and only your own ship can read it. If Starscape isn’t installed, the watch is refused and the read fails, so carry on without it. Other people’s Starscape see the name and picture only when <a href="#person">someone looks them up</a>.</p>
+  <p>It’s for reading. Only Starscape’s own page and Tlon change it, and only your own ship can read it. If Starscape isn’t installed, the watch is refused and the read fails, so carry on without it. Other people’s Starscape see the name and picture only when <a href="#person">someone looks them up</a>.</p>
 
   <h2 id="person">A button for people</h2>
   <p>Type someone’s ship name in the search box at the top, and Starscape asks their ship who they are: the name and picture from their Starscape. It asks again each time and keeps nothing, so a ship that’s offline, or doesn’t have Starscape, shows only its name and sigil. Under that are buttons: one for the apps they publish, and one from each app on your ship that has something to do with a person. Yours, with a line in your main page’s <code>&lt;head&gt;</code>:</p>

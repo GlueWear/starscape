@@ -3,9 +3,10 @@
 ::    Serves the files under /web at /apps/starscape, and any ship's sigil
 ::    at /apps/starscape/sigil/~ship.svg. Keeps your own desktop picture, if
 ::    you give one, at /apps/starscape/own, where only you can see it, and
-::    your profile: a name and a picture. Most of what the page shows comes
-::    from other agents (%docket, %hark, %treaty, %settings), which it talks
-::    to directly.
+::    your profile: a name, a picture and a bio. With Tlon here, that's
+::    Tlon's profile (%contacts): we follow it, and the page changes it
+::    there first. Most of what the page shows comes from other agents
+::    (%docket, %hark, %treaty, %settings), which it talks to directly.
 ::
 ::    ACTIVE NOTIFICATIONS, for app developers. While something is going on
 ::    in your app, like a call or a game, tell us and it's listed above the
@@ -108,19 +109,21 @@
 ::
 ::    More in the guide, at /apps/starscape/guide.html#links.
 ::
-::    YOUR PROFILE, for app developers. Starscape keeps your name and
-::    picture. An app that wants them reads them, or hears every change:
+::    YOUR PROFILE, for app developers. Starscape keeps your name, picture
+::    and bio, the same as Tlon's profile when Tlon is here. An app that
+::    wants them reads them, or hears every change:
 ::
 ::      scry   /x/profile/json
 ::      watch  /profile
 ::
 ::      {"profile": {"ship": "~sampel-palnet", "name": "Sam",
 ::                   "picture": "/apps/starscape/picture/0v1a2b.jpg",
-::                   "set": true}}
+::                   "bio": "", "set": true, "tlon": true}}
 ::
 ::    "picture" is an address on your ship, another site's, or "". "set" is
-::    false until a name or picture has been saved. Only your own ship can
-::    read or watch these. Only Starscape's page changes them.
+::    false until a name, picture or bio has been saved. "tlon" says whether
+::    it's kept with Tlon's. Only your own ship can read or watch these.
+::    Only Starscape's page, and Tlon, change them.
 ::
 ::    Another ship's Starscape that looks you up watches /card, which answers
 ::    once and closes: {"card": {"name": "Sam", "picture": "data:image/jpeg;
@@ -169,11 +172,14 @@
       when=@da
       until=(unit @da)
   ==
-::  profile: your name and picture, as Starscape keeps them. set: whether one
-::  has ever been saved. look: your picture's address, ours at
+::  profile: your name, picture and bio, as Starscape keeps them. set:
+::  whether one has ever been saved. look: your picture's address, ours at
 ::  /apps/starscape/picture/..., or another site's
 ::
-+$  profile  $~([| '' ''] [set=? name=@t look=@t])
++$  profile  $~([| '' '' ''] [set=? name=@t look=@t bio=@t])
+::  profile-6: as it was, without a bio
+::
++$  profile-6  $~([| '' ''] [set=? name=@t look=@t])
 ::  profile-5: as it was, with tlon: whether a change was made in Tlon's
 ::  profile too
 ::
@@ -191,7 +197,8 @@
       person-title=@t
       icon=@t
   ==
-+$  state-any  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6 state-7)
++$  state-any
+  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6 state-7 state-8)
 +$  state-0  [%0 ~]
 ::  picture: your profile picture, a jpeg, if it's kept here
 ::
@@ -205,7 +212,7 @@
 +$  state-5
   [%5 picture=(unit octs) =things =claims backdrop=(unit octs) profile=profile-5]
 +$  state-6
-  [%6 picture=(unit octs) =things =claims backdrop=(unit octs) =profile]
+  [%6 picture=(unit octs) =things =claims backdrop=(unit octs) profile=profile-6]
 ::  added: what other desks add to apps, by app
 ::
 +$  state-7
@@ -214,13 +221,26 @@
       =things
       =claims
       backdrop=(unit octs)
+      profile=profile-6
+      added=(map @t links)
+  ==
+::  tlon: what Tlon's profile said last, its picture's address as it
+::  gave it
+::
++$  state-8
+  $:  %8
+      picture=(unit octs)
+      =things
+      =claims
+      backdrop=(unit octs)
       =profile
       added=(map @t links)
+      tlon=[name=@t look=@t bio=@t]
   ==
 --
 ^-  agent:gall
 %-  agent:dbug
-=|  state-7
+=|  state-8
 =*  state  -
 =<
 |_  =bowl:gall
@@ -230,7 +250,7 @@
 ::
 ++  on-init
   ^-  (quip card _this)
-  [~[bind:hc] this]
+  [[bind:hc tlon-watch:hc] this]
 ::
 ++  on-save  !>(state)
 ++  on-load
@@ -257,8 +277,14 @@
     ==
   =?  old  ?=(%6 -.old)
     [%7 picture.old things.old claims.old backdrop.old profile.old ~]
-  ?>  ?=(%7 -.old)
-  [~[bind:hc] this(state old)]
+  =?  old  ?=(%7 -.old)
+    =/  was=profile-6  profile.old
+    :*  %8  picture.old  things.old  claims.old  backdrop.old
+        [set.was name.was look.was '']
+        added.old  ['' '' '']
+    ==
+  ?>  ?=(%8 -.old)
+  [[bind:hc tlon-watch:hc] this(state old)]
 ::
 ++  on-poke
   |=  [=mark =vase]
@@ -320,7 +346,8 @@
       [%profile ~]
     ?>  =(our src):bowl
     :_  this
-    [%give %fact ~ %json !>(mine:hc)]~
+    :-  [%give %fact ~ %json !>(mine:hc)]
+    tlon-watch:hc  :: in case Tlon was installed since
   ::
       [%links ~]
     ?>  =(our src):bowl
@@ -396,6 +423,22 @@
   |=  [=wire =sign:agent:gall]
   ^-  (quip card _this)
   ?:  ?=([%published @ *] wire)  [(hear:hc wire sign) this]
+  ?:  ?=([%tlon ~] wire)
+    ?+    -.sign  `this
+        %kick  [tlon-watch:hc this]
+    ::
+        %watch-ack
+      :_  this
+      [%give %fact ~[/profile] %json !>(mine:hc)]~
+    ::
+        %fact
+      =/  got  (from-tlon:hc q.q.cage.sign)
+      ?~  got  `this
+      =.  tlon  -.u.got
+      =.  profile  +.u.got
+      :_  this
+      [%give %fact ~[/profile] %json !>(mine:hc)]~
+    ==
   ?.  ?=([%look @ ~] wire)  (on-agent:def wire sign)
   =/  who  (slav %p i.t.wire)
   ?+    -.sign  `this
@@ -678,7 +721,8 @@
   =/  dudes  .^((set [dude:gall ?]) %ge at)
   (lien ~(tap in dudes) |=([* live=?] live))
 ::
-::  +fix: change your profile. Either of name and picture may be left out
+::  +fix: change your profile. Any of name, picture and bio may be left out.
+::  Tlon's limits: a name of 64 bytes, a bio of 2.048
 ::
 ++  fix
   |=  new=json
@@ -690,12 +734,84 @@
   =/  pic
     ?.  (~(has by p.new) 'picture')  look.profile
     (cord-at p.new 'picture' 1.000)
+  =/  bio
+    ?.  (~(has by p.new) 'bio')  bio.profile
+    (cord-at p.new 'bio' 2.048)
   ?>  ?|  =('' pic)
           (starts pic '/apps/starscape/picture/')
           (starts pic 'https://')
           (starts pic 'http://')
       ==
-  [& nom pic]
+  ?>  &((lte (met 3 nom) 64) (lte (met 3 bio) 2.048))
+  [& nom pic bio]
+::
+::  +tlon-watch: follow Tlon's profile, if Tlon is here and we aren't yet.
+::  It answers at once with all of it, then again after each change
+::
+++  tlon-watch
+  ^-  (list card)
+  ?:  (~(has by wex.bowl) [/tlon our.bowl %contacts])  ~
+  ?.  .^(? %gu /(scot %p our.bowl)/contacts/(scot %da now.bowl)/$)  ~
+  [%pass /tlon %agent [our.bowl %contacts] %watch /v1/contact]~
+::
+::  +tlon-on: whether we're following Tlon's profile. A suspended Tlon keeps
+::  our subscription, but takes nothing until it's back
+::
+++  tlon-on
+  ^-  ?
+  =/  sub  (~(get by wex.bowl) [/tlon our.bowl %contacts])
+  ?&  ?=(^ sub)
+      acked.u.sub
+      .^(? %gu /(scot %p our.bowl)/contacts/(scot %da now.bowl)/$)
+  ==
+::
+::  +from-tlon: what Tlon's %contacts sent, [%full when contact], each field
+::  of the contact tagged with its kind, and our profile after it. A field
+::  is taken from Tlon when it changed there, even to nothing; one that
+::  didn't, like a picture Tlon never had, stays ours. Nothing if nothing
+::  changed, or it isn't what we expect
+::
+++  from-tlon
+  |=  got=*
+  ^-  (unit [_tlon ^profile])
+  =/  full  ((soft ,[%full wen=@da con=(map @tas *)]) got)
+  ?~  full  ~
+  =*  con  con.u.full
+  =/  text
+    |=  key=@tas
+    ^-  @t
+    =/  val  (~(get by con) key)
+    ?~  val  ''
+    =/  txt  ((soft ,[%text p=@t]) u.val)
+    ?~(txt '' p.u.txt)
+  =/  url=@t
+    =/  val  (~(get by con) %avatar)
+    ?~  val  ''
+    =/  look  ((soft ,[%look p=@t]) u.val)
+    ?~(look '' p.u.look)
+  =/  now=_tlon  [(text %nickname) url (text %bio)]
+  ?:  =(now tlon)  ~
+  =/  nom  ?:(=(name.now name.tlon) name.profile name.now)
+  =/  pic  ?:(=(look.now look.tlon) look.profile (taken look.now))
+  =/  bio  ?:(=(bio.now bio.tlon) bio.profile bio.now)
+  `[now |(set.profile !=('' nom) !=('' pic) !=('' bio)) nom pic bio]
+::
+::  +taken: a picture's address from Tlon. Our own picture, at whatever
+::  address Starscape was opened from, is ours; another site's is kept
+::
+++  taken
+  |=  url=@t
+  ^-  @t
+  =/  ours=@t
+    ?~  picture  ''
+    (rap 3 '/apps/starscape/picture/' (name u.picture) '.jpg' ~)
+  =/  long  (met 3 url)
+  =/  size  (met 3 ours)
+  ?:  &(!=('' ours) (gte long size) =((rsh [3 (sub long size)] url) ours))
+    ours
+  ?.  (lte long 1.000)  ''
+  ?:  |((starts url 'https://') (starts url 'http://'))  url
+  ''
 ::
 ::  +shown: your picture's address, if it's still there
 ::
@@ -715,6 +831,8 @@
       ['set' b+set.profile]
       ['name' s+name.profile]
       ['picture' s+shown]
+      ['bio' s+bio.profile]
+      ['tlon' b+tlon-on]
   ==
 ::
 ::  +answer: what another ship is told when it looks you up: your name, and

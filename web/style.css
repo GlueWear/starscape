@@ -200,8 +200,8 @@ button.box:hover, #star.taking, #star[aria-expanded="true"] { background: linear
 #me-name { font: 12.5px/22px var(--mono); padding: 0 10px; white-space: nowrap; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
 #me-name.named { font: 600 13.5px/22px var(--sans); }
 #status #sigil { width: 32px; height: 32px; }
-#sigil:hover svg { filter: brightness(1.12); }
-#sigil svg { width: 32px; height: 32px; border-radius: var(--inner); fill: var(--ink); }
+#sigil:hover :is(svg, img) { filter: brightness(1.12); }
+#sigil :is(svg, img) { display: block; width: 32px; height: 32px; border-radius: var(--inner); fill: var(--ink); object-fit: cover; }
 #link { font-size: 12.5px; color: var(--alert); padding: 0 4px 0 8px; }
 #link:empty { display: none; }
 
@@ -313,6 +313,15 @@ button.box:hover, #star.taking, #star[aria-expanded="true"] { background: linear
 #found .person .acts .icon { width: 18px; flex: none; border-radius: 4px; }
 #found .person .acts button > span { font-size: 13px; color: var(--ink); }
 #found .person .acts button.picked { box-shadow: inset 0 0 0 1.5px var(--accent); }
+/* waiting for an answer: a line that's full when we stop waiting, with a shine along it */
+#found .going { display: block; position: relative; height: 3px; margin: -4px 8px 8px; border-radius: 2px; background: var(--line); overflow: hidden; }
+#found .person .going { grid-column: 1 / -1; margin: 12px 0 2px; }
+#found .going::before { content: ""; position: absolute; inset: 0; background: var(--accent); transform-origin: left; animation: fill var(--wait) linear var(--gone) both; }
+#found .going::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; background: linear-gradient(90deg, transparent, var(--panel), transparent); opacity: .55; animation: sweep 1.4s ease-in-out var(--gone) infinite; }
+#found .going.open::before { display: none; }
+#found .going.open::after { background: linear-gradient(90deg, transparent, var(--accent), transparent); opacity: 1; }
+@keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 
 /* what opens from the tray */
 .side { right: 8px; bottom: 58px; width: min(370px, calc(100vw - 16px)); max-height: min(600px, calc(100dvh - 80px)); display: flex; flex-direction: column; }
@@ -506,6 +515,7 @@ button.box:hover, #star.taking, #star[aria-expanded="true"] { background: linear
 .profile header b { display: block; font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
 .profile header p { font: 12.5px var(--mono); }
 .profile h2 + .row { margin-top: 0; }
+.profile textarea { flex: 1; min-height: 88px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--inner); background: none; color: inherit; font: inherit; resize: vertical; }
 .choice { display: inline-flex; border: 1px solid var(--line); border-radius: var(--inner); overflow: hidden; }
 .choice button { height: 32px; padding: 0 14px; }
 .choice button + button { border-left: 1px solid var(--line); }
@@ -528,14 +538,14 @@ button.box:hover, #star.taking, #star[aria-expanded="true"] { background: linear
 .phone #row #star, .phone #row #sigil {
   position: relative; height: auto; padding: 0; border-radius: var(--round); background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
 }
-.phone #row #star svg, .phone #row #sigil svg, .mark svg { display: block; width: 60px; height: 60px; border-radius: var(--round); }
+.phone #row #star svg, .phone #row #sigil :is(svg, img), .mark :is(svg, img) { display: block; width: 60px; height: 60px; border-radius: var(--round); object-fit: cover; }
 .phone #row #star svg, .mark.star svg { padding: 6px; background: var(--ink); fill: var(--panel); }
 .mark.sigil svg { fill: var(--ink); }
 .row-app { position: relative; display: block; width: 60px; }
 .row-app .light { position: absolute; top: -3px; left: -3px; background: #3ddc84; box-shadow: 0 0 0 1.5px rgb(0 0 0 / .6); }
 .phone #row .gap { width: 60px; height: 60px; }
 .phone .carried { width: 60px; }
-.carried.mark svg, .carried .mark svg { width: 100%; height: auto; }
+.carried.mark :is(svg, img), .carried .mark :is(svg, img) { width: 100%; height: auto; aspect-ratio: 1; }
 .phone #board { inset: 52px 0 calc(116px + env(safe-area-inset-bottom)); overflow: auto hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; touch-action: pan-x; }
 .phone #board::-webkit-scrollbar { display: none; }
 .page { position: absolute; top: 0; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; pointer-events: none; }
@@ -601,6 +611,8 @@ button.box:hover, #star.taking, #star[aria-expanded="true"] { background: linear
 @media (max-width: 679px) {
   .grip, .window [data-do="max"] { display: none; }
   #me-name { display: none; }
-  .row input, .settings form input, #find-text, #search { font-size: 16px; } /* or a phone zooms in */
+  .row input, .profile textarea, .settings form input, #find-text, #search { font-size: 16px; } /* or a phone zooms in */
 }
 @media (prefers-reduced-motion: reduce) { *:not(.wait) { animation: none !important; transition: none !important; } }
+/* still fills, as that says how long is left, but no shine moving */
+@media (prefers-reduced-motion: reduce) { #found .going::after { animation: none; opacity: 0; } #found .going.open::after { left: 30%; opacity: 1; } }

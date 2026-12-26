@@ -213,7 +213,7 @@ const CROWDED =
 // --- opening things --------------------------------------------------------
 
 const settingsSpec = { id: ':settings', title: 'Settings', w: 740, h: 620, render: (body) => settings.render(body), closed: () => settings.closed() };
-const profileSpec = { id: ':profile', title: 'Profile', w: 460, h: 570, render: (body) => renderProfile(body, { ship, me, face, toast }) };
+const profileSpec = { id: ':profile', title: 'Profile', w: 460, h: 690, render: (body) => renderProfile(body, { ship, me, face, toast }) };
 
 function openApp(app, link) {
   closePanels();
@@ -884,13 +884,13 @@ function paintSystem(node, id) {
   const count = id === ':sigil' ? bellCount() : 0;
   const name = id === ':star' ? 'All apps' : 'Notifications and system';
   node.cover.setAttribute('aria-label', count ? `${name}, ${count} unread` : name);
-  const look = [count, Boolean(sigil)].join();
+  const look = [count, Boolean(sigil), id === ':sigil' && me.picture].join();
   if (node.dataset.look === look) return;
   node.dataset.look = look;
   node.face.replaceChildren(systemMark(id), ...(count ? [make('b', { className: 'badge', textContent: short(count) })] : []));
 }
 const systemMark = (id, also = '') =>
-  make('div', { className: `mark ${id.slice(1)} ${also}` }, systemButton(id).querySelector('svg').cloneNode(true));
+  make('div', { className: `mark ${id.slice(1)} ${also}` }, id === ':sigil' ? myMark() : systemButton(id).querySelector('svg').cloneNode(true));
 
 // start, stop or replace an app's card to match what's on the desktop
 async function runCard(node, app, small, whole) {
@@ -1878,18 +1878,30 @@ const settings = makeSettings({
 
 // your picture, or your sigil while you have none
 let sigil = null;
-function face() {
+const starMark = $('sigil').querySelector('svg').cloneNode(true); // until your sigil comes
+function face(picture = me.picture) {
   const own = () => (sigil ? document.importNode(sigil, true) : make('span'));
-  if (!me.picture) return own();
-  const img = make('img', { src: me.picture, alt: '', draggable: false });
+  if (!picture) return own();
+  const img = make('img', { src: picture, alt: '', draggable: false });
   img.onerror = () => img.replaceWith(own());
   return img;
 }
+
+// what's at the sigil's place, at the end of the row: your picture, your
+// sigil, or the star until your sigil comes
+const myMark = () => (me.picture ? face() : sigil ? document.importNode(sigil, true) : starMark.cloneNode(true));
 
 function drawMe() {
   $('me-name').textContent = me.name || `~${ship.name}`;
   $('me-name').classList.toggle('named', Boolean(me.name));
   $('me-name').title = me.name ? `~${ship.name}` : '';
+  const now = me.picture || (sigil ? 'sigil' : 'star');
+  if ($('sigil').dataset.face !== now) {
+    $('sigil').dataset.face = now;
+    $('sigil').replaceChildren(myMark(), ...$('sigil').querySelectorAll(':scope > .badge'));
+  }
+  const placed = PHONE && board.node(':sigil'); // on a phone's home screen
+  if (placed) paintSystem(placed, ':sigil');
   drawYou();
 }
 
@@ -1946,7 +1958,6 @@ async function drawSigil() {
   drawing.setAttribute('aria-hidden', 'true');
   drawing.removeAttribute('style'); // it comes with a size; ours depends on where it is
   sigil = drawing;
-  $('sigil').replaceChildren(document.importNode(drawing, true));
   me.dispatchEvent(new Event('change'));
   if (PHONE) board.draw(); // the one on the home screen too
 }

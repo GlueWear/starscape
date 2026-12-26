@@ -4,6 +4,7 @@
 
 import { $, make, icon, askFirst } from './dom.js';
 import { toShip } from './names.js';
+import { SLOW, LOOK_WAIT } from './ship.js';
 
 const SHORT = 5; // rows in a section before "Show all"
 
@@ -42,13 +43,25 @@ function faceOf(who, picture) {
 
 const apps = (count) => `${count} app${count === 1 ? '' : 's'}`;
 
+// A line under something we're waiting for. It fills by the time we stop
+// waiting (wait, in ms), with a shine running along it; with no wait, the shine
+// only. The panel is drawn anew on each change, so each line starts where the
+// last one was, from when we started (since).
+function going(since, wait) {
+  const line = make('i', { className: wait ? 'going' : 'going open' });
+  line.setAttribute('aria-hidden', 'true');
+  line.style.setProperty('--gone', `${since - Date.now()}ms`);
+  if (wait) line.style.setProperty('--wait', `${wait}ms`);
+  return line;
+}
+
 export class Find {
   #who = null; // the ship whose apps are showing
   #picked = 0;
   #rows = []; // what Enter and the arrows move through
   #makers = new Map(); // the ships your apps came from -> those apps
   #more = new Set(); // sections showing all their rows
-  #asking = null; // the person on show: { who, said, buttons, stop }
+  #asking = null; // the person on show: { who, said, buttons, asked, stop }
   #shown = null; // the person drawn this time
 
   // hooks: apps(), publishers(): a promise of who made them, open(app), places:
@@ -226,15 +239,18 @@ export class Find {
     const listed = this.publishers.listed(who);
     const own = who === `~${this.ship.name}`;
     const status = this.publishers.status(who);
+    const details = status === 'known' && this.publishers.waiting(who);
     const note = {
       asking: 'Asking for its apps…',
       slow: 'It hasn’t sent its apps yet. It may be offline, or it may not publish any.',
-      known: this.publishers.waiting(who) ? 'Getting the details…' : listed || list.length ? '' : 'It doesn’t publish any apps.',
+      known: details ? 'Getting the details…' : listed || list.length ? '' : 'Doesn’t publish any apps.',
     }[status];
+    const line = status === 'asking' ? [going(this.publishers.asked(who), SLOW)]
+      : details ? [going(this.publishers.asked(who), 0)] : [];
     return [
       ['', [this.#person(who)]],
       [list.length ? 'Apps it publishes' : '', list.map((app) => this.#app(app))],
-      ['', note && !own ? [make('p', { textContent: note })] : []],
+      ['', note && !own ? [make('p', { textContent: note }), ...line] : []],
       ['', own && !list.length ? [make('p', { textContent: 'That’s your own ship. Your apps are in the bar and the star’s list.' })] : []],
     ];
   }
@@ -296,13 +312,14 @@ export class Find {
       make('div', {},
         make('b', { textContent: name || who }),
         make('small', { textContent: [name ? who : '', note].filter(Boolean).join(' · ') })),
+      ...(!own && !said ? [going(this.#asking.asked, LOOK_WAIT)] : []),
       ...(shown.length ? [make('div', { className: 'acts' }, ...shown)] : []));
   }
 
   // Each time someone is shown, their ship is asked again. Nothing is kept.
   #ask(who, own) {
     this.#stopAsking();
-    const asking = { who, said: own ? this.hooks.me() : null, buttons: null, stop: () => {} };
+    const asking = { who, said: own ? this.hooks.me() : null, buttons: null, asked: Date.now(), stop: () => {} };
     this.#asking = asking;
     const heard = (what) => (answer) => {
       if (this.#asking !== asking) return;
