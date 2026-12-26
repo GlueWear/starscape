@@ -22,8 +22,9 @@ async function tidy(file) {
 }
 
 // face(picture): that picture, or your sigil if it's ''. Nothing is kept until
-// Save: a chosen or removed picture shows at the top until then.
-export function renderProfile(body, { ship, me, face, toast }) {
+// Save: a chosen or removed picture shows at the top until then. A picture is
+// put in your storage, as Tlon does, so without storage there's no choosing one.
+export function renderProfile(body, { ship, me, storage, face, toast, openStorage }) {
   let busy = false;
   let typed = null; // the name being typed, so an update doesn't undo it
   let told = null; // the same for the bio
@@ -60,9 +61,14 @@ export function renderProfile(body, { ship, me, face, toast }) {
       const changes = {};
       if (name !== me.name) changes.name = name;
       if (bio !== me.bio) changes.bio = bio;
-      if (chosen) changes.picture = chosen.jpeg ? await me.upload(chosen.jpeg) : '';
+      if (chosen) {
+        changes.picture = chosen.jpeg
+          ? await storage.upload(chosen.jpeg, 'profile.jpg').catch((err) => {
+            throw Object.assign(err, { storage: true });
+          })
+          : '';
+      }
       await me.save(changes);
-      if (chosen && !chosen.jpeg) await me.upload(null);
       Object.assign(me, { name, bio });
       typed = null;
       told = null;
@@ -70,7 +76,9 @@ export function renderProfile(body, { ship, me, face, toast }) {
       toast('Your profile is saved.');
     } catch (err) {
       console.warn(err);
-      toast(err.tlon ? 'Tlon didn’t take that. A name can’t have a ship’s name in it.' : 'Your ship didn’t take that. Try again in a moment.');
+      toast(err.storage ? 'Your storage didn’t take the picture. Check its settings in Settings › Storage.'
+        : err.tlon ? 'Tlon didn’t take that. A name can’t have a ship’s name in it.'
+          : 'Your ship didn’t take that. Try again in a moment.');
     }
     busy = false;
     draw();
@@ -99,6 +107,12 @@ export function renderProfile(body, { ship, me, face, toast }) {
     const title = make('b', { textContent: named() || `~${ship.name}` });
 
     const file = make('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => pick(file.files[0]) });
+    const away = shown ? [make('button', { className: 'push', disabled: busy, textContent: 'Remove', onclick: remove })] : [];
+    const picture = storage.here && !storage.way
+      ? [make('p', { textContent: 'A picture is kept in your storage, and you haven’t set one up yet.' }),
+        make('div', { className: 'row' }, make('button', { className: 'push', textContent: 'Set up storage…', onclick: openStorage }), ...away)]
+      : [make('div', { className: 'row' },
+        make('button', { className: 'push', disabled: busy || !storage.here, textContent: 'Choose a picture…', onclick: () => file.click() }), ...away, file)];
 
     body.replaceChildren(make('div', { className: 'profile settings' },
       make('header', {}, make('div', { className: 'face' }, face(shown)), make('div', {},
@@ -108,9 +122,7 @@ export function renderProfile(body, { ship, me, face, toast }) {
         make('div', { className: 'row' }, name)),
       make('section', {},
         make('h2', { textContent: 'Picture' }),
-        make('div', { className: 'row' },
-          make('button', { className: 'push', disabled: busy, textContent: 'Choose a picture…', onclick: () => file.click() }),
-          ...(shown ? [make('button', { className: 'push', disabled: busy, textContent: 'Remove', onclick: remove })] : []), file)),
+        ...picture),
       make('section', {},
         make('h2', { textContent: 'Bio' }),
         make('div', { className: 'row' }, bio)),
@@ -122,7 +134,13 @@ export function renderProfile(body, { ship, me, face, toast }) {
     }
   }
 
-  const refresh = () => (body.isConnected ? draw() : me.removeEventListener('change', refresh));
+  const refresh = () => {
+    if (body.isConnected) return draw();
+    me.removeEventListener('change', refresh);
+    storage.removeEventListener('change', refresh);
+  };
+  storage.start();
   draw();
   me.addEventListener('change', refresh);
+  storage.addEventListener('change', refresh);
 }

@@ -1,5 +1,6 @@
 import { $, make, icon, ago, askFirst, freshenIcons, keepIconsFresh, atEdge, isLive } from './dom.js';
 import { Ship, Apps, Shared, Notices, Publishers, Me, lookUp } from './ship.js';
+import { Storage } from './storage.js';
 import { Active } from './active.js';
 import { Windows } from './windows.js';
 import { carry, isCarrying, sideways } from './drag.js';
@@ -179,6 +180,7 @@ const active = new Active(ship);
 const tray = new Tray(ship);
 const added = new Added(ship);
 const me = new Me(ship);
+const storage = new Storage(ship); // asked for once the profile is opened
 const windows = new Windows($('windows'), ship);
 windows.phone = PHONE;
 windows.busy = (id) => active.has(id);
@@ -213,7 +215,7 @@ const CROWDED =
 // --- opening things --------------------------------------------------------
 
 const settingsSpec = { id: ':settings', title: 'Settings', w: 740, h: 620, render: (body) => settings.render(body), closed: () => settings.closed() };
-const profileSpec = { id: ':profile', title: 'Profile', w: 460, h: 690, render: (body) => renderProfile(body, { ship, me, face, toast }) };
+const profileSpec = { id: ':profile', title: 'Profile', w: 460, h: 690, render: (body) => renderProfile(body, { ship, me, storage, face, toast, openStorage: () => (settings.go('storage'), openSettings()) }) };
 
 function openApp(app, link) {
   closePanels();

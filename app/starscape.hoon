@@ -117,17 +117,17 @@
 ::      watch  /profile
 ::
 ::      {"profile": {"ship": "~sampel-palnet", "name": "Sam",
-::                   "picture": "/apps/starscape/picture/0v1a2b.jpg",
+::                   "picture": "https://pics.example.com/sampel-palnet/
+::                               2026.12.26..12.34.56..1f7c-profile.jpg",
 ::                   "bio": "", "set": true, "tlon": true}}
 ::
-::    "picture" is an address on your ship, another site's, or "". "set" is
-::    false until a name, picture or bio has been saved. "tlon" says whether
-::    it's kept with Tlon's. Only your own ship can read or watch these.
-::    Only Starscape's page, and Tlon, change them.
+::    "picture" is an address in your storage, the same as Tlon's, or "".
+::    "set" is false until a name, picture or bio has been saved. "tlon"
+::    says whether it's kept with Tlon's. Only your own ship can read or
+::    watch these. Only Starscape's page, and Tlon, change them.
 ::
 ::    Another ship's Starscape that looks you up watches /card, which answers
-::    once and closes: {"card": {"name": "Sam", "picture": "data:image/jpeg;
-::    base64,..."}}, the picture itself so it shows wherever they are.
+::    once and closes: {"card": {"name": "Sam", "picture": "https://..."}}.
 ::    Nothing of it is kept, here or there: a ship that's down shows nothing.
 ::    The page asks for one through its own ship, at /look/~ship. What a
 ::    ship publishes is asked the same way, from its %treaty, at
@@ -173,8 +173,8 @@
       until=(unit @da)
   ==
 ::  profile: your name, picture and bio, as Starscape keeps them. set:
-::  whether one has ever been saved. look: your picture's address, ours at
-::  /apps/starscape/picture/..., or another site's
+::  whether one has ever been saved. look: your picture's address, in your
+::  storage
 ::
 +$  profile  $~([| '' '' ''] [set=? name=@t look=@t bio=@t])
 ::  profile-6: as it was, without a bio
@@ -198,9 +198,9 @@
       icon=@t
   ==
 +$  state-any
-  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6 state-7 state-8)
+  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6 state-7 state-8 state-9)
 +$  state-0  [%0 ~]
-::  picture: your profile picture, a jpeg, if it's kept here
+::  picture: your profile picture, a jpeg, when it was kept here
 ::
 +$  state-1  [%1 picture=(unit octs) =things]
 +$  state-2  [%2 picture=(unit octs) =things claims=(map [kind=@t app=@t] claim-3)]
@@ -237,10 +237,21 @@
       added=(map @t links)
       tlon=[name=@t look=@t bio=@t]
   ==
+::  without picture: profile pictures are in your storage now
+::
++$  state-9
+  $:  %9
+      =things
+      =claims
+      backdrop=(unit octs)
+      =profile
+      added=(map @t links)
+      tlon=[name=@t look=@t bio=@t]
+  ==
 --
 ^-  agent:gall
 %-  agent:dbug
-=|  state-8
+=|  state-9
 =*  state  -
 =<
 |_  =bowl:gall
@@ -283,7 +294,11 @@
         [set.was name.was look.was '']
         added.old  ['' '' '']
     ==
-  ?>  ?=(%8 -.old)
+  =?  old  ?=(%8 -.old)
+    =/  was  profile.old
+    =?  look.was  (starts:hc look.was '/apps/starscape/picture/')  ''
+    [%9 things.old claims.old backdrop.old was added.old tlon.old]
+  ?>  ?=(%9 -.old)
   [[bind:hc tlon-watch:hc] this(state old)]
 ::
 ++  on-poke
@@ -322,9 +337,8 @@
       =^  payload  backdrop  (take-own:hc inbound-request)
       :_  this
       (give-simple-payload:app:server eyre-id payload)
-    =^  payload  picture  (respond:hc inbound-request)
     :_  this
-    (give-simple-payload:app:server eyre-id payload)
+    (give-simple-payload:app:server eyre-id (respond:hc inbound-request))
   ==
 ::
 ++  on-watch
@@ -737,11 +751,7 @@
   =/  bio
     ?.  (~(has by p.new) 'bio')  bio.profile
     (cord-at p.new 'bio' 2.048)
-  ?>  ?|  =('' pic)
-          (starts pic '/apps/starscape/picture/')
-          (starts pic 'https://')
-          (starts pic 'http://')
-      ==
+  ?>  |(=('' pic) (starts pic 'https://') (starts pic 'http://'))
   ?>  &((lte (met 3 nom) 64) (lte (met 3 bio) 2.048))
   [& nom pic bio]
 ::
@@ -796,31 +806,14 @@
   =/  bio  ?:(=(bio.now bio.tlon) bio.profile bio.now)
   `[now |(set.profile !=('' nom) !=('' pic) !=('' bio)) nom pic bio]
 ::
-::  +taken: a picture's address from Tlon. Our own picture, at whatever
-::  address Starscape was opened from, is ours; another site's is kept
+::  +taken: a picture's address from someone's profile, if it is one
 ::
 ++  taken
   |=  url=@t
   ^-  @t
-  =/  ours=@t
-    ?~  picture  ''
-    (rap 3 '/apps/starscape/picture/' (name u.picture) '.jpg' ~)
-  =/  long  (met 3 url)
-  =/  size  (met 3 ours)
-  ?:  &(!=('' ours) (gte long size) =((rsh [3 (sub long size)] url) ours))
-    ours
-  ?.  (lte long 1.000)  ''
+  ?.  (lte (met 3 url) 1.000)  ''
   ?:  |((starts url 'https://') (starts url 'http://'))  url
   ''
-::
-::  +shown: your picture's address, if it's still there
-::
-++  shown
-  ^-  @t
-  ?.  (starts look.profile '/apps/starscape/picture/')  look.profile
-  ?~  picture  ''
-  =/  ours  (rap 3 '/apps/starscape/picture/' (name u.picture) '.jpg' ~)
-  ?:(=(ours look.profile) ours '')
 ::
 ++  mine
   ^-  json
@@ -830,33 +823,26 @@
   :~  ['ship' s+(scot %p our.bowl)]
       ['set' b+set.profile]
       ['name' s+name.profile]
-      ['picture' s+shown]
+      ['picture' s+look.profile]
       ['bio' s+bio.profile]
       ['tlon' b+tlon-on]
   ==
 ::
-::  +answer: what another ship is told when it looks you up: your name, and
-::  your picture itself, so it shows even where a browser can't reach your
-::  ship
+::  +answer: what another ship is told when it looks you up: your name and
+::  your picture's address
 ::
 ++  answer
   ^-  json
   =,  enjs:format
-  =/  pic=@t
-    =/  at  shown
-    ?.  (starts at '/apps/starscape/picture/')  ''
-    ?~  picture  ''
-    ?:  (gth p.u.picture 300.000)  ''
-    (cat 3 'data:image/jpeg;base64,' (en:base64:mimes:html u.picture))
   %+  frond  'card'
   %-  pairs
   :~  ['name' s+?:(set.profile name.profile '')]
-      ['picture' s+?:(set.profile pic '')]
+      ['picture' s+?:(set.profile look.profile '')]
   ==
 ::
 ::  +heard: what a ship said about itself, checked, for the page that asked.
-::  A picture comes with the answer, not too big. An address isn't taken: your
-::  browser would fetch it, and whoever runs that site would see you.
+::  A picture is an address in their storage, which your browser fetches, as
+::  it does in Tlon
 ::
 ++  heard
   |=  [who=@p jon=json]
@@ -865,18 +851,12 @@
   =/  got  ?.(?=([%o *] jon) ~ (~(get by p.jon) 'card'))
   =/  top=(map @t json)  ?.(?=([~ %o *] got) ~ p.u.got)
   =/  val  (~(get by top) 'picture')
-  =/  pic=@t  ?.(?=([~ %s *] val) '' p.u.val)
-  =/  fine
-    ?&  (lte (met 3 pic) 420.000)
-        ?|  =('' pic)
-            (starts pic 'data:image/jpeg;base64,')
-        ==
-    ==
+  =/  pic=@t  ?.(?=([~ %s *] val) '' (taken p.u.val))
   %+  frond  'look'
   %-  pairs
   :~  ['ship' s+(scot %p who)]
       ['name' s+(cord-at top 'name' 64)]
-      ['picture' s+?:(fine pic '')]
+      ['picture' s+pic]
   ==
 ::
 ::  +hear: what a ship publishes, for the page that asked: first the list of
@@ -966,51 +946,12 @@
 ::
 ++  respond
   |=  req=inbound-request:eyre
-  ^-  [simple-payload:http (unit octs)]
-  =/  line=request-line:server
-    (parse-request-line:server url.request.req)
-  ::  your profile picture is for everyone to see
-  ::
-  ?:  ?&  ?=(%'GET' method.request.req)
-          ?=([%apps %starscape %picture @ ~] site.line)
-      ==
-    :_  picture
-    ?~  picture  not-found:gen:server
-    ?.  =(i.t.t.t.site.line (name u.picture))  not-found:gen:server
-    :_  picture
-    :-  200
-    :~  ['content-type' 'image/jpeg']
-        ['x-content-type-options' 'nosniff']
-        ['cache-control' 'public, max-age=31536000, immutable']
-    ==
+  ^-  simple-payload:http
   ?.  authenticated.req
-    [(login-redirect:gen:server request.req) picture]
-  ?:  ?=([%apps %starscape %picture ~] site.line)
-    (keep request.req)
+    (login-redirect:gen:server request.req)
   ?.  ?=(%'GET' method.request.req)
-    [[[405 ~] ~] picture]
-  [(serve line header-list.request.req) picture]
-::
-::  +keep: take in a new profile picture, or with an empty body, drop it.
-::
-::    Asking for an image content type means no other site can send one
-::    here: a browser would have to ask us first.
-::
-++  keep
-  |=  req=request:http
-  ^-  [simple-payload:http (unit octs)]
-  ?.  ?&  ?=(%'POST' method.req)
-          =(`'image/jpeg' (get-header:http 'content-type' header-list.req))
-      ==
-    [[[400 ~] ~] picture]
-  =/  data=octs  (fall body.req [0 0])
-  ?:  =(0 p.data)
-    [[[204 ~] ~] ~]
-  ?.  &((lte p.data 2.000.000) =(0xff.d8ff (end [3 3] q.data)))
-    [[[400 ~] ~] picture]
-  :_  `data
-  :-  [200 ['content-type' 'text/plain']~]
-  `(as-octs:mimes:html (rap 3 '/apps/starscape/picture/' (name data) '.jpg' ~))
+    [[405 ~] ~]
+  (serve (parse-request-line:server url.request.req) header-list.request.req)
 ::
 ::  +is-own: whether a request is about your own desktop picture
 ::
@@ -1022,7 +963,10 @@
   ?=([%apps %starscape %own *] site.line)
 ::
 ::  +take-own: show your desktop picture, take a new one, or with an empty
-::  body, drop it. Unlike your profile picture, it's for no one else.
+::  body, drop it. It's for no one else.
+::
+::    Asking for an image content type means no other site can send one
+::    here: a browser would have to ask us first.
 ::
 ++  take-own
   |=  req=inbound-request:eyre

@@ -584,40 +584,11 @@ export const SLOW = 8000; // how long a ship gets to say what it publishes
 // Your name, picture and bio, kept by Starscape, where other apps can read them
 // (the guide's #profile) and other people's Starscape can ask for them. With
 // Tlon here it's Tlon's profile: Starscape follows it, and a change made here
-// is made in Tlon first.
+// is made in Tlon first. A picture is an address in your storage, the same as
+// Tlon's (storage.js puts it there).
 
-const OURS = '/apps/starscape/picture/';
-
-// a picture's address as we keep it: ours without the ship's address in front,
-// since that changes with where Starscape is opened, and anything odd dropped
-function kept(link) {
-  if (!link) return '';
-  try {
-    const url = new URL(link, location.origin);
-    if (url.pathname.startsWith(OURS)) return url.pathname;
-    return /^https?:$/.test(url.protocol) ? url.href : '';
-  } catch {
-    return '';
-  }
-}
-
-// Tlon won't show a picture at a name without a dot, like localhost (its check
-// wants a real domain), and no one else could reach one there anyway. From such
-// a name, Tlon gets the path alone, which it looks up on this ship.
-const dotless = (host) => !host.includes('.') && !host.startsWith('[');
-function forTlon(picture) {
-  const url = new URL(picture, location.origin);
-  return url.origin === location.origin && dotless(location.hostname) ? url.pathname : url.href;
-}
-// one of ours that Tlon was given at such a name, and so doesn't show
-function unshown(avatar) {
-  try {
-    const url = new URL(avatar);
-    return url.pathname.startsWith(OURS) && dotless(url.hostname);
-  } catch {
-    return false;
-  }
-}
+// a picture's address, or nothing if it isn't one
+const address = (link) => (typeof link === 'string' && link.length <= 1000 && /^https?:\/\/\S+$/.test(link) ? link : '');
 
 export class Me extends EventTarget {
   name = '';
@@ -649,18 +620,16 @@ export class Me extends EventTarget {
 
   // changes: any of name, picture and bio. Tlon is asked first, since it may
   // refuse (a name with a ship's name in it), and then nothing changes. It gets
-  // the name and bio each time, so what it lacked is filled in. The picture's
-  // address has the one Starscape is open at, so Tlon gets it when it changes,
-  // when Tlon has none, or when Tlon's is one of ours it can't show. A Tlon that
-  // doesn't answer a read, like a suspended one, would hold on to the change
-  // without a word, so it isn't sent one.
+  // the name and bio each time, so what it lacked is filled in, and the picture
+  // when it changes, or when Tlon has none. A Tlon that doesn't answer a read,
+  // like a suspended one, would hold on to the change without a word, so it
+  // isn't sent one.
   async save(changes) {
-    const picture = 'picture' in changes ? kept(changes.picture) : undefined;
+    const picture = 'picture' in changes ? address(changes.picture) : undefined;
     const now = this.tlon ? await this.ship.scry('contacts', '/v1/self').catch(() => null) : null;
     if (now) {
       try {
-        const fix = !now.avatar || unshown(now.avatar.value);
-        const avatar = picture ?? (this.picture && fix ? this.picture : undefined);
+        const avatar = picture ?? (this.picture && !now.avatar ? this.picture : undefined);
         await this.#pokeTlon({ name: changes.name ?? this.name, bio: changes.bio ?? this.bio, picture: avatar });
       } catch (err) {
         throw Object.assign(err, { tlon: true });
@@ -673,19 +642,12 @@ export class Me extends EventTarget {
   #pokeTlon({ name, bio, picture }) {
     const text = (value) => (value ? { type: 'text', value } : null);
     const self = { nickname: text(name), bio: text(bio) };
-    if (picture !== undefined) self.avatar = picture ? { type: 'look', value: forTlon(picture) } : null;
+    if (picture !== undefined) self.avatar = picture ? { type: 'look', value: picture } : null;
     return this.ship.poke('contacts', 'contact-action-1', { self });
   }
 
   #poke(profile) {
     return this.ship.poke('starscape', 'json', { profile });
-  }
-
-  // keeps a picture (a jpeg) on the ship, and gives back its address
-  async upload(jpeg) {
-    const res = await fetch('/apps/starscape/picture', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: jpeg });
-    if (!res.ok) throw new Error(`the ship answered ${res.status}`);
-    return jpeg ? res.text() : '';
   }
 }
 
@@ -693,9 +655,8 @@ export class Me extends EventTarget {
 // Who a ship says it is: its Starscape answers ours, which passes it on. Nothing
 // is kept. Each time is a new question, and a ship that's down, or doesn't have
 // Starscape, says nothing. said() is called once, with { name, picture } or
-// { quiet: true }. Gives back a way to stop asking.
-
-const PICTURE = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/; // sent with the answer, never an address to fetch
+// { quiet: true }; a picture is an address in their storage. Gives back a way
+// to stop asking.
 
 export const LOOK_WAIT = 10000; // how long a ship gets to say who it is
 
@@ -715,7 +676,7 @@ export function lookUp(ship, who, said, wait = LOOK_WAIT) {
     const look = fact?.look;
     if (!look) return;
     if (look.gone) return end({ quiet: true });
-    end({ name: String(look.name ?? ''), picture: PICTURE.test(look.picture ?? '') ? look.picture : '' });
+    end({ name: String(look.name ?? ''), picture: address(look.picture) });
   }, () => end({ quiet: true }));
   return () => {
     if (over) return;
