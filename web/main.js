@@ -12,7 +12,7 @@ import { makeSettings, updatesFrom } from './settings.js';
 import { Chats, chatRow } from './chats.js';
 import { Tray, KINDS, OTHER, kindName } from './tray.js';
 import { media, MEDIA } from './media.js';
-import { Switcher, hold, swipeUp } from './phone.js';
+import { Switcher, hold, slide, swipeUp } from './phone.js';
 
 // --- saved layout ----------------------------------------------------------
 // Kept on your ship, in %settings under starscape's name, so every browser you
@@ -604,6 +604,7 @@ function grabApp(node, e, id, from) {
   if (e.button !== 0) return;
   if (!node.matches('.own, .whole')) pressApp(e, id); // a card's click may be for the card
   if (!PHONE || e.pointerType === 'mouse') return carryApp(node, e, id, from);
+  if (node.matches('.own')) slideCard(node, e, id);
   hold(e, (at) => {
     windows.late(id); // picked up, not opened
     const app = apps.all.get(id);
@@ -611,6 +612,14 @@ function grabApp(node, e, id, from) {
     if (app && from === 'desk') edit(node);
     carryApp(node, at, id, from, 14);
   });
+}
+
+// On a phone, a finger moving up or down a card scrolls what's under it: there's
+// nothing else for that to do, as sideways turns the page and resting picks it up.
+function slideCard(node, e, id) {
+  const card = cards.get(id)?.card;
+  const box = node.getBoundingClientRect();
+  if (card) slide(e, (dy) => card.scroll(e.clientX - box.left, e.clientY - box.top, 0, dy));
 }
 
 // On a phone, one on the home screen a finger has rested on shows a handle at its
@@ -923,6 +932,14 @@ function paintPlaced(node, id, size) {
       const card = node.classList.contains('own') && e.detail ? cards.get(id)?.card : null;
       if (!card?.press(e.clientX - box.left, e.clientY - box.top)) visit(id);
     };
+    // the wheel scrolls what's under it in a card, if anything there can; if not, the desktop
+    node.cover.addEventListener('wheel', (e) => {
+      const card = node.classList.contains('own') && !e.ctrlKey ? cards.get(id)?.card : null;
+      if (!card) return;
+      const box = node.getBoundingClientRect();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? box.height : 1;
+      if (card.scroll(e.clientX - box.left, e.clientY - box.top, e.deltaX * unit, e.deltaY * unit)) e.preventDefault();
+    }, { passive: false });
     node.face = make('div', { className: 'face' });
     node.prepend(node.face, node.cover);
     node.oncontextmenu = (e) => showMenu(e, appMenu(apps.all.get(id)));

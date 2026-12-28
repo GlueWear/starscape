@@ -103,8 +103,9 @@
     <li>An ordinary page on your ship’s address, already signed in. <code>fetch</code> and <code>EventSource</code> work as they do in your app.</li>
     <li><code>prefers-color-scheme</code> follows the person’s light or dark setting.</li>
     <li>Clicking a link opens your app at that address, or another app if it leads to one. Clicking a button presses it. Clicking anything else opens your app.</li>
-    <li>Clicking a text field types in it. From then until someone clicks elsewhere or presses Escape, your card works like any page, so a form can be filled in and sent.</li>
-    <li>The rest of the time, dragging moves the card and right-clicking opens its menu, so don’t count on scrolling, hovering or dragging inside one.</li>
+    <li>Clicking a text field types in it, with the caret where they clicked. From then until someone clicks elsewhere or presses Escape, your card works like any page, so a form can be filled in and sent.</li>
+    <li>The wheel, or on a phone a finger moving up or down, scrolls whatever is under it in your card: a list, or text longer than the card. Once that’s at its end, the wheel goes on to the desktop.</li>
+    <li>The rest of the time, dragging moves the card and right-clicking opens its menu, so don’t count on hovering or dragging inside one.</li>
   </ul>
 
   <h3>Rules</h3>
@@ -439,7 +440,7 @@
     <li>A card one cell wide, 80px, has room for one number or a symbol.</li>
     <li>From seven cells along one side and four along the other, the desktop runs your app itself in place of your card, at whatever width that is. So your app’s own page should follow these sizes too.</li>
     <li>Resizing a window keeps its page, so nothing is lost. A card is a page of its own, so going from card to window opens another page: keep what matters on your ship, or in the address. To have one page at every size, point <code>rel="card"</code> at your app, with something like <code>?view=card</code> so it knows.</li>
-    <li>In a card the card rules still hold: no scrolling, hovering or dragging. In a window all three work, from 172px up.</li>
+    <li>In a card the card rules still hold: lists and text scroll, but nothing hovers or drags. In a window all of it works, from 172px up.</li>
   </ul>
   <p><a href="#card">The example card</a> follows these sizes: drag its corner.</p>
 

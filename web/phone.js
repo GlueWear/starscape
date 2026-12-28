@@ -4,7 +4,8 @@
 // it, or tap anywhere else for the home screen.
 //
 // And a finger has to rest a moment on an icon to pick it up. Otherwise a swipe
-// that starts on one would carry it off instead of turning the page.
+// that starts on one would carry it off instead of turning the page. Moving up or
+// down a card instead scrolls what's in it.
 
 const SLOP = 10; // how far a finger can wander and still be resting, or tapping
 const REST = 450; // how long it rests to pick something up
@@ -72,6 +73,64 @@ export function swipeUp(start, then, far = 36) {
   };
   listen(['pointermove'], move, true);
   listen(['pointerup', 'pointercancel'], stop, true);
+}
+
+// A finger moving up or down: scroll(dy) for each step it moves, then a glide once
+// it lets go, for as long as scroll says something moved. Sideways is for what's
+// underneath: the page turning.
+export function slide(start, scroll) {
+  let going = false;
+  let last = start.clientY;
+  let then = start.timeStamp;
+  let speed = 0; // pixels a millisecond
+  const move = (e) => {
+    if (e.pointerId !== start.pointerId) return;
+    if (resting) return stop(); // picked up instead
+    if (!going) {
+      const dx = e.clientX - start.clientX;
+      const dy = e.clientY - start.clientY;
+      if (Math.hypot(dx, dy) < SLOP) return;
+      if (Math.abs(dy) <= Math.abs(dx)) return stop();
+      going = true;
+    }
+    const step = last - e.clientY;
+    speed = 0.8 * (step / Math.max(1, e.timeStamp - then)) + 0.2 * speed;
+    last = e.clientY;
+    then = e.timeStamp;
+    if (step) scroll(step);
+  };
+  const stop = (e) => {
+    if (e && e.pointerId !== start.pointerId) return;
+    listen(['pointermove'], move, false);
+    listen(['pointerup', 'pointercancel'], stop, false);
+    if (!going) return;
+    // a slide isn't a tap
+    const swallow = (click) => click.stopPropagation();
+    addEventListener('click', swallow, true);
+    setTimeout(() => removeEventListener('click', swallow, true), 200);
+    if (e?.type === 'pointerup' && e.timeStamp - then < 100) glide(speed, scroll);
+  };
+  listen(['pointermove'], move, true);
+  listen(['pointerup', 'pointercancel'], stop, true);
+}
+
+// on after the finger has gone, slowing down, until the next touch
+function glide(speed, scroll) {
+  let at = performance.now();
+  let frame;
+  const end = () => {
+    cancelAnimationFrame(frame);
+    removeEventListener('pointerdown', end, true);
+  };
+  const step = (now) => {
+    const ms = now - at;
+    at = now;
+    speed *= 0.997 ** ms;
+    if (Math.abs(speed) < 0.02 || !scroll(speed * ms)) return end();
+    frame = requestAnimationFrame(step);
+  };
+  addEventListener('pointerdown', end, true);
+  frame = requestAnimationFrame(step);
 }
 
 // --- open apps, side by side --------------------------------------------------
