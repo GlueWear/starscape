@@ -223,11 +223,41 @@ function openApp(app, link) {
     const why = { installing: 'is still installing.', paused: 'is suspended on your ship.' }[app.state];
     return toast(`${app.title} ${why ?? `failed to install: ${app.error}`}`);
   }
+  return windows.open(specOf(app, link));
+}
+
+// an app's window, at link if there is one
+function specOf(app, link) {
   // An app says where to go with a whole address, or with a path: its own, or for
   // some, what comes after its own.
   const whole = /^https?:/.test(link ?? '') || (link && appsAt(link.split(/[?#]/)[0]).includes(app));
   const url = whole ? link : link && app.routed ? app.url.replace(/\/$/, '') + link : app.url;
-  return windows.open({ id: app.id, title: app.title, url, goto: isDeep(app, url) });
+  return { id: app.id, title: app.title, url, goto: isDeep(app, url) };
+}
+
+// A press on an app that isn't open starts it loading, as it's most likely the
+// start of a click (see windows.early). A finger rests a moment first, so a swipe
+// between pages doesn't start every app it crosses. Moving off as a drag does, or
+// letting go without opening it, and it stops.
+const TAP = 10; // how far a press can wander and still be a click
+function pressApp(e, id) {
+  const app = apps.all.get(id);
+  if (e.button !== 0 || !e.isPrimary || app?.state !== 'ready' || !app.url || windows.find(id)) return;
+  const spec = specOf(app);
+  const begin = setTimeout(() => windows.early(spec), e.pointerType === 'mouse' ? 0 : 60);
+  const end = (late) => {
+    clearTimeout(begin);
+    removeEventListener('pointermove', move, true);
+    removeEventListener('pointerup', up, true);
+    removeEventListener('pointercancel', cancel, true);
+    if (late) windows.late(id);
+  };
+  const move = (m) => m.pointerId === e.pointerId && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > TAP && end(true);
+  const up = (u) => u.pointerId === e.pointerId && (end(false), setTimeout(() => windows.late(id), 400));
+  const cancel = (c) => c.pointerId === e.pointerId && end(true);
+  addEventListener('pointermove', move, true);
+  addEventListener('pointerup', up, true);
+  addEventListener('pointercancel', cancel, true);
 }
 
 // --- what other desks add to apps ---------------------------------------------
@@ -428,7 +458,11 @@ function barButton(id) {
     else windows.focus(win);
   };
   button.oncontextmenu = (e) => showMenu(e, appMenu(apps.all.get(id)));
-  button.onpointerdown = (e) => e.button === 0 && carryApp(button, e, id, 'bar');
+  button.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    pressApp(e, id);
+    carryApp(button, e, id, 'bar');
+  };
   barButtons.set(id, button);
   return button;
 }
@@ -568,8 +602,10 @@ function drawDots() {
 // shows; moving it after that carries it. Anywhere else it's carried at once.
 function grabApp(node, e, id, from) {
   if (e.button !== 0) return;
+  if (!node.matches('.own, .whole')) pressApp(e, id); // a card's click may be for the card
   if (!PHONE || e.pointerType === 'mouse') return carryApp(node, e, id, from);
   hold(e, (at) => {
+    windows.late(id); // picked up, not opened
     const app = apps.all.get(id);
     if (app) showMenu({ preventDefault() {}, stopPropagation() {}, currentTarget: node, clientX: 0, clientY: 0 }, appMenu(app));
     if (app && from === 'desk') edit(node);
@@ -755,6 +791,50 @@ function carryApp(handle, start, id, from, slop) {
 
 const cards = new Map(); // app id -> { version, url, card }: url is null if it has none
 
+// Cards take turns. Each is a page of its own, and the ship answers one thing at a
+// time, so they start two at a time, the next as one has loaded, and only once
+// they're in sight: on a phone, on the page you're looking at. While an app's
+// window is loading they wait, so what you opened comes first.
+const AT_ONCE = 2;
+const waitingCards = new Map(); // node -> start(), in the order they asked
+const loadingCards = new Set();
+const inSight = new WeakSet();
+const sight = new IntersectionObserver((seen) => {
+  for (const { target, isIntersecting } of seen) isIntersecting ? inSight.add(target) : inSight.delete(target);
+  nextCards();
+});
+let cardsLater = 0;
+
+// start() when it's the card's turn: it gives back the card, or null if it no
+// longer wants one
+function cardTurn(node, start) {
+  if (!waitingCards.has(node)) sight.observe(node);
+  waitingCards.set(node, start); // the latest, in its place in line
+  nextCards();
+}
+
+function nextCards() {
+  clearTimeout(cardsLater);
+  for (const card of loadingCards) if (!card.frame) loadingCards.delete(card); // stopped
+  if (windows.loading) {
+    cardsLater = setTimeout(nextCards, 1000);
+    return;
+  }
+  for (const [node, start] of waitingCards) {
+    if (loadingCards.size >= AT_ONCE) return;
+    if (node.isConnected && !inSight.has(node)) continue;
+    waitingCards.delete(node);
+    sight.unobserve(node);
+    const card = node.isConnected ? start() : null;
+    if (!card) continue;
+    loadingCards.add(card);
+    const done = () => loadingCards.delete(card) && nextCards();
+    card.frame.addEventListener('load', done, { once: true });
+    setTimeout(done, 10000); // or it's slow, and waits no longer
+  }
+}
+windows.addEventListener('loaded', nextCards);
+
 function hasCard(id) {
   const url = cards.get(id)?.url;
   return url === undefined ? undefined : Boolean(url);
@@ -896,6 +976,7 @@ const systemMark = (id, also = '') =>
 
 // start, stop or replace an app's card to match what's on the desktop
 async function runCard(node, app, small, whole) {
+  node.wantsCard = false; // until it's shown to, below: it waits in line until then
   const version = `${app.version} ${app.url} ${addedTo(app.id)?.card}`;
   let entry = cards.get(app.id);
   if (entry && (entry.version !== version || app.state !== 'ready')) {
@@ -918,10 +999,19 @@ async function runCard(node, app, small, whole) {
     return board.draw();
   }
   if (entry.card || !entry.url || prefs.iconic.includes(app.id)) return;
-  entry.card = new Card(ship, app, entry.url, node, () => {
-    Object.assign(entry, { url: null, card: null });
-    board.draw();
-  }, (url) => followCard(app.id, url));
+  node.wantsCard = true;
+  cardTurn(node, () => {
+    // the desktop may have changed while it waited
+    if (!node.wantsCard || cards.get(app.id) !== entry || entry.card || !entry.url) return null;
+    entry.card = new Card(ship, app, entry.url, node, () => {
+      loadingCards.delete(entry.card);
+      Object.assign(entry, { url: null, card: null });
+      board.draw();
+      nextCards();
+    }, (url) => followCard(app.id, url));
+    setTimeout(() => board.draw()); // it shows as a card now, once this turn is over
+    return entry.card;
+  });
 }
 
 // everywhere an app's number or news shows

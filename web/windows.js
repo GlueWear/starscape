@@ -5,7 +5,8 @@
 // connection (see line.js), but some hold extra ones, like Terminal's log. Those
 // may use SLOTS, leaving one for Starscape and one for everything else. An app
 // that doesn't fit, or that hasn't been used in a long while, is paused and
-// comes back where it was when you return.
+// comes back where it was when you return. A ship that's busy is another thing:
+// it answers when it's done, and nothing needs pausing for that.
 
 import { Line } from './line.js';
 import { atEdge } from './dom.js';
@@ -15,13 +16,19 @@ const overHttp2 = /^h[23]/.test(
 );
 const SLOTS = overHttp2 ? 60 : 4;
 const RUNNING = 12; // enough for anyone, few enough for a laptop
+const HOLD = 10000; // how long a window loading its app holds back cards (see loading)
 
-// True when requests no longer get through. Two tries, because a ship that is
-// merely busy answers the second.
+// A small file the ship's runtime hands out itself, even while the ship is busy
+// with something else (see app/starscape.hoon)
+const HERE = new URL('here.js', import.meta.url).href;
+
+// True when requests no longer get through: every connection is held, here or in
+// other tabs. Not when the ship is only busy, as HERE still comes then. Two tries,
+// in case the first was unlucky.
 async function stuck() {
   for (let i = 0; i < 2; i++) {
     try {
-      await fetch('/session.js', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+      await fetch(HERE, { cache: 'no-store', signal: AbortSignal.timeout(3000) });
       return false;
     } catch (err) {
       if (err.name !== 'TimeoutError') return false; // offline is something else
@@ -90,7 +97,10 @@ export class Windows extends EventTarget {
     this.ghost.hidden = true;
     layer.append(this.ghost);
     addEventListener('resize', () => this.list.forEach((win) => this.#place(win)));
-    if (!overHttp2) setInterval(() => this.#check(), 60000);
+    if (!overHttp2) {
+      setInterval(() => this.#check(), 60000);
+      fetch(HERE, { cache: 'no-store' }).catch(() => {}); // the runtime keeps it once asked
+    }
     // a click inside an app we can't listen to still moves focus to its frame
     addEventListener('blur', () =>
       setTimeout(() => {
@@ -109,6 +119,12 @@ export class Windows extends EventTarget {
     return this.list.filter((win) => !win.min && win.el?.classList.contains('full'));
   }
 
+  // Whether an app's window is loading its page. Cards wait for it, as the ship
+  // answers one thing at a time; for a while, not for ever.
+  get loading() {
+    return this.list.some((win) => win.frame && !win.loaded && Date.now() - win.since < HOLD);
+  }
+
   // spec: { id, title, url } for an app, or { id, title, render, closed } for our
   // own. With goto, one that's open goes to the url.
   open(spec, saved = null) {
@@ -118,6 +134,58 @@ export class Windows extends EventTarget {
       this.focus(win);
       return win;
     }
+    win = this.#early;
+    if (win?.id === spec.id && win.url === (spec.url ?? null) && !saved) {
+      clearTimeout(win.dropping);
+      this.#early = null;
+      win.el.classList.remove('early');
+      this.list.push(win);
+      this.focus(win);
+      return win;
+    }
+    if (win?.id === spec.id) this.#drop();
+    win = this.#fresh(spec, saved);
+    this.#build(win);
+    this.list.push(win);
+    if (saved) this.#place(win);
+    else this.focus(win);
+    return win;
+  }
+
+  // A press on an app is most likely the start of a click that opens it, a tenth
+  // of a second later. early(spec) starts its page loading at the press, in a
+  // window out of sight, and open(spec) shows that one. late(id) says the press
+  // came to nothing, and the window goes; so does one that nothing opens soon.
+  #early = null;
+
+  early(spec) {
+    if (!spec.url || this.find(spec.id) || this.#early?.id === spec.id) return;
+    this.#drop();
+    const win = this.#fresh(spec);
+    this.#build(win);
+    win.el.classList.add('early');
+    this.#place(win);
+    this.#run(win);
+    win.dropping = setTimeout(() => this.late(win.id), 2000);
+    this.#early = win;
+  }
+
+  late(id) {
+    if (this.#early?.id === id) this.#drop();
+  }
+
+  #drop() {
+    const win = this.#early;
+    if (!win) return;
+    this.#early = null;
+    clearTimeout(win.dropping);
+    win.line?.close();
+    win.line = win.frame = null;
+    win.el.remove();
+  }
+
+  // a new window for spec, and where it goes
+  #fresh(spec, saved = null) {
     const room = area();
     const w = Math.min(spec.w ?? 1040, room.w * 0.86);
     const below = room.h + GAP - SEARCH;
@@ -125,7 +193,7 @@ export class Windows extends EventTarget {
     // step down by a title bar each time, so every title stays readable
     const step = Math.min(BAR, (below - h) / 3);
     const turn = this.list.length % 4;
-    win = {
+    return {
       id: spec.id,
       title: spec.title,
       url: spec.url ?? null,
@@ -144,11 +212,6 @@ export class Windows extends EventTarget {
       line: null,
       ...saved,
     };
-    this.#build(win);
-    this.list.push(win);
-    if (saved) this.#place(win);
-    else this.focus(win);
-    return win;
   }
 
   // the window for an app on the desktop. One that's open already moves there
@@ -331,7 +394,11 @@ export class Windows extends EventTarget {
     frame.allow =
       'autoplay; camera; microphone; display-capture; clipboard-read; clipboard-write; fullscreen; geolocation; web-share';
     frame.src = win.url;
+    win.since = Date.now();
+    win.loaded = false;
     frame.addEventListener('load', () => {
+      win.loaded = true;
+      this.dispatchEvent(new Event('loaded'));
       win.el.classList.remove('loading');
       this.#mark(win);
       try {
@@ -347,8 +414,8 @@ export class Windows extends EventTarget {
     });
     const wait = document.createElement('p');
     wait.className = 'wait';
-    wait.textContent =
-      'Still waiting for your ship. If other tabs are open to it, closing some may help.';
+    // Too many tabs open to the ship gets its own message (see #check)
+    wait.textContent = 'Still waiting for your ship. It may be busy with something else.';
     win.frame = frame;
     win.el.classList.add('loading');
     win.el.classList.remove('paused');

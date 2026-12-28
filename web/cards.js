@@ -42,6 +42,9 @@
 //    should. Clicking anything else opens your app.
 //
 // What we ask:
+//  - Keep it light. Cards start two at a time, after any app that's being
+//    opened, and only once they're in sight (see runCard in main.js). Until
+//    then the icon shows.
 //  - Use the ordinary JSON channel. We carry it over Starscape's one connection;
 //    a browser only allows six. A card that holds a connection of its own gets
 //    switched off, with a note in the console.

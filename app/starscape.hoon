@@ -1,9 +1,11 @@
 ::  starscape: a desktop for your ship
 ::
 ::    Serves the files under /web at /apps/starscape, and any ship's sigil
-::    at /apps/starscape/sigil/~ship.svg. Keeps your own desktop picture, if
-::    you give one, at /apps/starscape/own, where only you can see it, and
-::    your profile: a name, a picture and a bio. With Tlon here, that's
+::    at /apps/starscape/sigil/~ship.svg. The scripts and styles are kept in
+::    the ship's runtime too, which hands them out even while the ship is
+::    busy (+copies). Keeps your own desktop picture, if you give one, at
+::    /apps/starscape/own, where only you can see it, and your profile: a
+::    name, a picture and a bio. With Tlon here, that's
 ::    Tlon's profile (%contacts): we follow it, and the page changes it
 ::    there first. Most of what the page shows comes from other agents
 ::    (%docket, %hark, %treaty, %settings), which it talks to directly.
@@ -261,7 +263,7 @@
 ::
 ++  on-init
   ^-  (quip card _this)
-  [[bind:hc tlon-watch:hc] this]
+  [[bind:hc :(weld tlon-watch:hc copies:hc watch-web:hc)] this]
 ::
 ++  on-save  !>(state)
 ++  on-load
@@ -299,7 +301,7 @@
     =?  look.was  (starts:hc look.was '/apps/starscape/picture/')  ''
     [%9 things.old claims.old backdrop.old was added.old tlon.old]
   ?>  ?=(%9 -.old)
-  [[bind:hc tlon-watch:hc] this(state old)]
+  [[bind:hc :(weld tlon-watch:hc copies:hc watch-web:hc)] this(state old)]
 ::
 ++  on-poke
   |=  [=mark =vase]
@@ -413,6 +415,15 @@
 ++  on-arvo
   |=  [=wire =sign-arvo]
   ^-  (quip card _this)
+  ::  the web folder changed: renew the copies, and listen for the next time
+  ::
+  ?:  ?=([%web ~] wire)
+    ?.  ?=([%clay %writ *] sign-arvo)  `this
+    :_  this
+    ?~  p.sign-arvo  copies:hc
+    :_  copies:hc
+    =*  seen  q.p.u.p.sign-arvo
+    [%pass /web %arvo %c %warp our.bowl q.byk.bowl `[%next %z seen /web]]
   ?.  ?=([%eyre %bound *] sign-arvo)  (on-arvo:def wire sign-arvo)
   ~?  !accepted.sign-arvo
     [dap.bowl 'bind rejected!' binding.sign-arvo]
@@ -484,6 +495,58 @@
 ++  bind
   ^-  card
   [%pass /eyre/connect %arvo %e %connect [~ /apps/starscape] dap.bowl]
+::
+::  +copies: our scripts and styles, as +serve gives them, kept in the
+::  ship's runtime, which hands them out itself: they come at once even
+::  while the ship is busy with something else. Pages aren't kept. One
+::  asked for while signed out has to come to us, to be sent to sign in,
+::  where a copy could only refuse. Copies of files that have gone are
+::  dropped, and unchanged ones left as they are.
+::
+++  copies
+  ^-  (list card)
+  =/  web=path  /(scot %p our.bowl)/[q.byk.bowl]/(scot %da now.bowl)/web
+  =/  want=(map @t cache-entry:eyre)
+    %-  ~(gas by *(map @t cache-entry:eyre))
+    %+  murn  .^((list path) %ct web)
+    |=  pax=path
+    ^-  (unit [@t cache-entry:eyre])
+    =/  file=path  (slag 1 pax)
+    ?.  (gte (lent file) 2)  ~
+    =/  ext=@ta  (rear file)
+    ?.  ?=(?(%js %css) ext)  ~
+    =/  site=path  (weld /apps/starscape (snip file))
+    :+  ~  (rap 3 (spat site) '.' ext ~)
+    [& %payload (serve [[`ext site] ~] ~)]
+  =/  have=(map @t [aeon=@ud val=(unit cache-entry:eyre)])
+    .^  (map @t [aeon=@ud val=(unit cache-entry:eyre)])
+        %e  /(scot %p our.bowl)/cache/(scot %da now.bowl)
+    ==
+  =/  gone=(list @t)
+    %+  murn  ~(tap by have)
+    |=  [url=@t * val=(unit cache-entry:eyre)]
+    ?.  &(?=(^ val) =('/apps/starscape/' (end [3 16] url)))  ~
+    ?:  (~(has by want) url)  ~
+    `url
+  %+  weld
+    %+  turn  gone
+    |=(url=@t [%pass /copies %arvo %e %set-response url ~])
+  %+  murn  ~(tap by want)
+  |=  [url=@t =cache-entry:eyre]
+  ^-  (unit card)
+  =/  was  (~(get by have) url)
+  ?:  &(?=(^ was) =(`cache-entry val.u.was))  ~
+  `[%pass /copies %arvo %e %set-response url `cache-entry]
+::
+::  +watch-web: hear when the web folder changes, to renew the copies, as a
+::  commit that leaves this file alone doesn't reload us. A watch from
+::  before goes first, so there's only ever one.
+::
+++  watch-web
+  ^-  (list card)
+  :~  [%pass /web %arvo %c %warp our.bowl q.byk.bowl ~]
+      [%pass /web %arvo %c %warp our.bowl q.byk.bowl `[%next %z da+now.bowl /web]]
+  ==
 ::
 ::  +going: what is still active now
 ::

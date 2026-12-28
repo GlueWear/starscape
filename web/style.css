@@ -231,6 +231,7 @@ button.box:hover, #star.taking, #star[aria-expanded="true"] { background: linear
 .window.fixed .grip.se::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 8px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; mix-blend-mode: difference; opacity: 0; }
 .window.fixed:hover .grip.se::after { opacity: .8; }
 .window.away { opacity: 0; }
+.window.early { visibility: hidden; pointer-events: none; } /* loading before the click that opens it (see windows.js) */
 .placed.sizing { z-index: 3; }
 .small .face { display: flex; flex-direction: column; align-items: center; gap: 5px; padding-top: 2px; }
 .small .icon { width: 54px; box-shadow: 0 1px 4px rgb(0 0 0 / .3); }
