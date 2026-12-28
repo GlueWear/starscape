@@ -25,7 +25,7 @@
   td { vertical-align: top; }
   th, td { padding: 6px 26px 6px 0; text-align: left; border-bottom: 1px solid var(--line); }
   th { color: var(--soft); font-weight: 500; }
-  .try { width: 264px; height: 172px; min-width: 172px; min-height: 80px; max-width: 100%; max-height: 460px; resize: both; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; margin-bottom: 8px; padding: 0 0 14px; }
+  .try { width: 266px; height: 188px; min-width: 174px; min-height: 96px; max-width: 100%; max-height: 460px; resize: both; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; margin-bottom: 8px; padding: 0 0 14px; }
   .try iframe { display: block; width: 100%; height: 100%; border: 0; color-scheme: inherit; }
   .note { color: var(--soft); font-size: 13.5px; }
   .try.page { width: 100%; height: 400px; min-height: 200px; max-height: 900px; resize: vertical; padding: 0; }
@@ -36,7 +36,9 @@
   .glyphs svg { width: 20px; height: 20px; padding: 7px; box-sizing: content-box; border: 1px solid var(--line); border-radius: 7px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--ink); }
   .glyphs .big { width: 120px; height: 120px; padding: 0; stroke-width: .3; background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 6px 6px; background-position: -0.5px -0.5px; }
   hr { border: 0; border-top: 1px solid var(--line); margin: 52px 0 0; }
+  .starscape.example { display: grid; gap: 12px; margin: 4px 0 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 7px; background: var(--ss-panel); }
 </style>
+<link rel="stylesheet" href="available.css">
 </head>
 <body>
 <main>
@@ -89,10 +91,10 @@
   <p>That’s all. It works whether your files are in a glob or your agent serves them itself. The address can be anything on your ship, so <code>href="/apps/yours?view=card"</code> is fine too. While you’re editing, reload Starscape to pick up a change to that line.</p>
 
   <h3>Sizes</h3>
-  <p>The desktop is a grid. Something dropped on it starts at two cells by two and can be dragged bigger. An icon stays square; a card can be any shape. Your page is exactly the card’s size, so use media queries to decide what to show.</p>
+  <p>The desktop is a grid. Something dropped on it starts at two cells by two and can be dragged bigger. An icon stays square; a card can be any shape. Your page is exactly the card’s size, so use media queries to decide what to show. The style guide’s <a href="#style-sizes">sizes</a> suggest what goes where.</p>
   <table>
-    <tr><th>Cells along an edge</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr>
-    <tr><td>Pixels</td><td>80</td><td>172</td><td>264</td><td>356</td><td>448</td><td>540</td></tr>
+    <tr><th>Cells along an edge</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr>
+    <tr><td>Pixels</td><td>80</td><td>172</td><td>264</td><td>356</td><td>448</td><td>540</td><td>632</td></tr>
   </table>
   <p>One by one is always the icon. One by two, or three by one, is a card. At seven cells along one side, and at least four along the other, it’s your whole app, running in place.</p>
 
@@ -113,7 +115,7 @@
   </ul>
 
   <h3>An example</h3>
-  <p>This one is running on your ship now. Drag its bottom right corner to see it change with size.</p>
+  <p>This one is running on your ship now, three cells by two. Drag its bottom right corner to see it change at each of the style guide’s <a href="#style-sizes">sizes</a>.</p>
   <div class="try"><iframe src="card-example.html" title="Example card"></iframe></div>
   <p class="note">Its whole source, from <code>card-example.html</code>:</p>
   <pre><code id="source"></code></pre>
@@ -394,7 +396,7 @@
   <p>Everything below is in one file you can use as it is:</p>
   <pre><code>&lt;link rel="stylesheet" href="/apps/starscape/available.css"&gt;
 &lt;body class="starscape"&gt;</code></pre>
-  <p>It styles only what’s inside <code>class="starscape"</code>, and its colors are named <code>--ss-ink</code>, <code>--ss-soft</code> and so on, so it won’t fight your own. It has headings, text, switches, choices, buttons, boxes to fill in and lists; <a href="#settings">the example</a> shows most of them. It’s there on any ship with Starscape: <a href="available.css">read it</a>, or copy it into your desk.</p>
+  <p>It styles only what’s inside <code>class="starscape"</code>, and its colors are named <code>--ss-ink</code>, <code>--ss-soft</code> and so on, so it won’t fight your own. It has headings, text, switches, choices, buttons, boxes to fill in, lists and a <a href="#style-busy">busy sign</a>; <a href="#settings">the example</a> shows most of them. It’s there on any ship with Starscape: <a href="available.css">read it</a>, or copy it into your desk.</p>
 
   <h3>Type</h3>
   <p>Inter if it’s installed, or else the system’s own sans serif: <code>Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif</code>. For code, <code>ui-monospace, "SF Mono", Menlo, Consolas, monospace</code>. No web fonts: nothing to wait for.</p>
@@ -421,6 +423,40 @@
     <tr><td><span class="swatch" style="background:light-dark(#d9431a,#ff8159)"></span></td><td><code>--ss-alert</code></td><td><code>#d9431a</code></td><td><code>#ff8159</code></td><td>Something’s wrong</td></tr>
   </table>
   <p>Corners are 7px, or 5px for something inside something else. Settings pages have 22px at the sides, 20px at the top, and 26px between sections.</p>
+
+  <h3 id="style-sizes">Sizes</h3>
+  <p>A card can be the smallest form of your app, showing more as it grows, until it’s the whole app. Cards and windows are both pages sized by the person, and a window can be as small as a card two cells square, so one set of widths serves both. These are Starscape’s, from the desktop’s cells. They’re a suggestion: some apps suit them more than others.</p>
+  <table>
+    <tr><th>Width</th><th>Where</th><th>Show</th></tr>
+    <tr><td>172&nbsp;to&nbsp;263px</td><td>A card two cells wide, a small window</td><td>The one thing: a number, a status, one button</td></tr>
+    <tr><td>264&nbsp;to&nbsp;355px</td><td>Three cells wide</td><td>A compact view: a short list, a few actions</td></tr>
+    <tr><td>356&nbsp;to&nbsp;631px</td><td>Four to six cells wide, a phone</td><td>Your phone layout: everything, in one column</td></tr>
+    <tr><td>632px&nbsp;and&nbsp;up</td><td>Seven cells wide or more, most windows</td><td>Your full layout</td></tr>
+  </table>
+  <ul>
+    <li>Decide by width, with <code>@media (min-width: 264px)</code> and so on, and let the height decide how much of a list fits.</li>
+    <li>A card one cell wide, 80px, has room for one number or a symbol.</li>
+    <li>From seven cells along one side and four along the other, the desktop runs your app itself in place of your card, at whatever width that is. So your app’s own page should follow these sizes too.</li>
+    <li>Resizing a window keeps its page, so nothing is lost. A card is a page of its own, so going from card to window opens another page: keep what matters on your ship, or in the address. To have one page at every size, point <code>rel="card"</code> at your app, with something like <code>?view=card</code> so it knows.</li>
+    <li>In a card the card rules still hold: no scrolling, hovering or dragging. In a window all three work, from 172px up.</li>
+  </ul>
+  <p><a href="#card">The example card</a> follows these sizes: drag its corner.</p>
+
+  <h3 id="style-busy">Busy</h3>
+  <p>For something quick that’s still worth a sign, like checking, saving or loading a list, there are spokes that go round. They take the size and color of the text they’re in.</p>
+  <div class="starscape example">
+    <div class="row"><i class="busy" aria-hidden="true"></i><span>Checking for updates…</span></div>
+    <div class="row"><button class="push strong" disabled><i class="busy" aria-hidden="true"></i>Saving</button><button class="push" disabled><i class="busy" aria-hidden="true"></i>Saving</button></div>
+  </div>
+  <pre><code>&lt;i class="busy" aria-hidden="true"&gt;&lt;/i&gt; Checking for updates…
+&lt;button class="push" disabled&gt;&lt;i class="busy" aria-hidden="true"&gt;&lt;/i&gt;Saving&lt;/button&gt;</code></pre>
+  <ul>
+    <li>Show it only after half a second, so something quick doesn’t flash it.</li>
+    <li>Put words beside it that say what’s going on. Screen readers skip the spokes and read the words.</li>
+    <li>In a button, the words say what it’s doing, <b>Saving</b> and not <b>Save</b>, and the button is off until it’s done.</li>
+    <li>When it’s done, take the spokes away. Say it worked with <code>class="done"</code> if that helps, or what went wrong with <code>class="alert"</code>.</li>
+    <li>For people who ask for less motion, they go round more slowly.</li>
+  </ul>
 
   <h3 id="style-icons">Icons</h3>
   <p><b>Your app’s icon</b>, the image in your docket, is shown from 20px, in a list, to over 500px, on the desktop. Make it square, 512 by 512 or larger, or an SVG; Starscape rounds the corners, so fill it to the edges and keep what matters away from them. A <a href="#icon">live icon</a> follows the same rules. Without an image, your docket color is shown with your name’s first letter.</p>

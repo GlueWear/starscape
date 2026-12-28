@@ -47,8 +47,8 @@ const GAP = 8;
 const DOCK = 58;
 const SEARCH = 56; // a new window leaves the search box in sight
 const BAR = 36;
-const MIN_W = 320;
-const MIN_H = 220;
+const MIN_W = 172; // as small as a card two cells square (see board.js),
+const MIN_H = 172; // title bar included
 
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const compact = () => innerWidth < 680;

@@ -102,6 +102,23 @@ body.starscape { margin: 0; padding: 20px 22px 28px; }
 .starscape .item b { font-weight: 600; }
 .starscape .item span { font-size: 13px; color: var(--ss-soft); }
 
-/* a word of warning, or that something worked */
-.starscape .alert { color: var(--ss-alert); }
-.starscape .done { color: var(--ss-go); }
+/* a word of warning, or that something worked, in a list too */
+.starscape .alert, .starscape .item .alert { color: var(--ss-alert); }
+.starscape .done, .starscape .item .done { color: var(--ss-go); }
+
+/* busy, for something quick like checking, saving or loading a list. Spokes that
+   go round, in the size and color of the text they're in, beside words that say
+   what's going on:
+   <i class="busy" aria-hidden="true"></i> Checking for updates…
+   <button class="push" disabled><i class="busy" aria-hidden="true"></i>Saving</button> */
+.starscape .busy {
+  --ss-spokes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M10 2.5v3.5'/%3E%3Cpath d='M10 2.5v3.5' transform='rotate(-45 10 10)' opacity='.82'/%3E%3Cpath d='M10 2.5v3.5' transform='rotate(-90 10 10)' opacity='.66'/%3E%3Cpath d='M10 2.5v3.5' transform='rotate(-135 10 10)' opacity='.52'/%3E%3Cpath d='M10 2.5v3.5' transform='rotate(-180 10 10)' opacity='.4'/%3E%3Cpath d='M10 2.5v3.5' transform='rotate(-225 10 10)' opacity='.3'/%3E%3Cpath d='M10 2.5v3.5' transform='rotate(-270 10 10)' opacity='.22'/%3E%3Cpath d='M10 2.5v3.5' transform='rotate(-315 10 10)' opacity='.16'/%3E%3C/svg%3E");
+  display: inline-block; flex: none; width: 1em; height: 1em; vertical-align: -0.15em;
+  background: currentColor;
+  -webkit-mask: var(--ss-spokes) center / contain no-repeat;
+  mask: var(--ss-spokes) center / contain no-repeat;
+  animation: ss-turn .8s steps(8) infinite;
+}
+.starscape .push:has(> .busy) { display: inline-flex; align-items: center; gap: 7px; }
+@keyframes ss-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .starscape .busy { animation-duration: 2.4s; } }

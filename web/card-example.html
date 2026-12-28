@@ -2,29 +2,55 @@
 <meta charset="utf-8">
 <title>Notifications</title>
 <style>
-  :root { --paper: #fff; --ink: #1c2529; --line: #d5dce0; }
-  @media (prefers-color-scheme: dark) { :root { --paper: #151c20; --ink: #e9eff1; --line: #37434a; } }
+  :root { --paper: #fff; --ink: #1c2529; --soft: #5f6d74; --line: #d5dce0; }
+  @media (prefers-color-scheme: dark) { :root { --paper: #151c20; --ink: #e9eff1; --soft: #94a3aa; --line: #37434a; } }
   body { margin: 0; padding: 14px; overflow: hidden; background: var(--paper); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
   a { color: inherit; text-decoration: none; }
   strong { display: block; font-size: 52px; line-height: 1; }
   ul { display: none; margin: 14px 0 0; padding: 0; list-style: none; }
-  li { padding: 7px 0; border-top: 1px solid var(--line); }
+  li { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+  li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li time { display: none; flex: none; color: var(--soft); font-size: 13px; }
 
-  /* two cells wide there's only room for the number; wider, show the list */
-  @media (min-width: 250px) { ul { display: block; } }
+  /* Starscape's sizes, by width (see the style guide) */
+  /* two cells, from 172px: the one thing, how many */
+  /* three cells, from 264px: and the newest few */
+  @media (min-width: 264px) {
+    ul { display: block; }
+    li:nth-child(n+4) { display: none; }
+  }
+  /* four cells or a phone, from 356px: as many as fit, with their times */
+  @media (min-width: 356px) {
+    .top { display: flex; align-items: baseline; gap: 8px; }
+    strong { font-size: 30px; }
+    li:nth-child(n+4) { display: flex; }
+    li time { display: block; }
+  }
+  /* from seven cells along one side, the desktop runs the whole app instead */
 </style>
 
-<a href="/apps/landscape/"><strong id="count">0</strong> unread</a>
+<a class="top" href="/apps/landscape/"><strong id="count">0</strong> unread</a>
 <ul id="list"></ul>
 
 <script type="module">
+  const when = (ms) => {
+    const date = new Date(ms);
+    return date.toDateString() === new Date().toDateString()
+      ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  };
   const show = async () => {
     const all = await (await fetch('/~/scry/hark/all/skeins.json')).json();
-    const unread = all.filter((skein) => skein.unread);
+    const unread = all.filter((skein) => skein.unread).sort((a, b) => b.time - a.time);
     document.querySelector('#count').textContent = unread.length;
     document.querySelector('#list').replaceChildren(...unread.map((skein) => {
       const row = document.createElement('li');
-      row.textContent = skein.top.con.map((part) => part.ship ?? part.emph ?? part).join('');
+      const text = document.createElement('span');
+      text.textContent = skein.top.con.map((part) => part.ship ?? part.emph ?? part).join('');
+      const time = document.createElement('time');
+      time.dateTime = new Date(skein.time).toISOString();
+      time.textContent = when(skein.time);
+      row.append(text, time);
       return row;
     }));
   };
