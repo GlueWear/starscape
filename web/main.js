@@ -32,6 +32,7 @@ const saved = (() => {
 })();
 const START = {
   background: FIRST, // one of PICTURES, 'own' for your own, or 'none'
+  own: null, // your own picture, in your storage: { url, over }, over being 'light' or 'dark'
   theme: 'auto',
   quiet: [], // apps that don't show notifications on their icon
   bellOff: [], // and those left out of the bell
@@ -68,24 +69,28 @@ document.body.classList.toggle('phone', PHONE);
 const OWN = ['order', 'out', 'desk', 'iconic', 'dock']; // what a phone keeps for itself
 // what each is called on the ship, in the bucket 'layout', or 'phone'
 const NAMES = {
-  background: 'background', theme: 'theme', quiet: 'quiet', bellOff: 'bell-off', order: 'order', out: 'out', desk: 'desk', iconic: 'iconic', trayOff: 'tray-off', addOff: 'add-off',
+  background: 'background', own: 'own-picture', theme: 'theme', quiet: 'quiet', bellOff: 'bell-off', order: 'order', out: 'out', desk: 'desk', iconic: 'iconic', trayOff: 'tray-off', addOff: 'add-off',
   ...(PHONE ? { dock: 'dock' } : {}),
 };
 const bucket = (key) => (PHONE && OWN.includes(key) ? 'phone' : 'layout');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// %settings keeps text, numbers, yes or no, and lists of those, so the desktop goes as text
-const toShip = (key, value) => (key === 'desk' ? JSON.stringify(value) : value);
+// %settings keeps text, numbers, yes or no, and lists of those, so the desktop and
+// your own picture go as text
+const AS_TEXT = ['desk', 'own'];
+const toShip = (key, value) => (AS_TEXT.includes(key) ? JSON.stringify(value) : value);
 const isSpot = (item) => typeof item?.id === 'string'
   && [item.x, item.y].every((n) => Number.isInteger(n) && n >= 0)
   && [item.w, item.h].every((n) => Number.isInteger(n) && n >= 1);
 function fromShip(key, value) {
-  if (key === 'desk') {
+  if (AS_TEXT.includes(key)) {
+    let it;
     try {
-      const items = JSON.parse(value);
-      return Array.isArray(items) ? items.filter(isSpot) : undefined;
+      it = JSON.parse(value);
     } catch {
       return undefined;
     }
+    if (key === 'desk') return Array.isArray(it) ? it.filter(isSpot) : undefined;
+    return it === null ? null : asPicture(it);
   }
   if (Array.isArray(START[key])) return Array.isArray(value) ? value.filter((one) => typeof one === 'string') : undefined;
   return typeof value === 'string' && value ? value : undefined;
@@ -161,7 +166,6 @@ function adopt() {
       if (entry) entry.card = null;
     }
   }
-  if (changed.has('background') && prefs.background === 'own') findOwn();
   applyLook();
   drawApps();
   drawNotices();
@@ -180,7 +184,7 @@ const active = new Active(ship);
 const tray = new Tray(ship);
 const added = new Added(ship);
 const me = new Me(ship);
-const storage = new Storage(ship); // asked for once the profile is opened
+const storage = new Storage(ship); // asked for once the profile, or Settings › Look, is opened
 const windows = new Windows($('windows'), ship);
 windows.phone = PHONE;
 windows.busy = (id) => active.has(id);
@@ -1848,46 +1852,42 @@ apps.addEventListener('change', () => find.draw());
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
 function drawBackground() {
-  const chosen = prefs.background === 'own' && own === null ? FIRST : prefs.background; // taken away
-  const url = chosen === 'own' ? own : chosen === 'none' ? null : `/apps/starscape/wall/${chosen}.jpg`;
-  $('wallpaper').style.backgroundImage = url ? `url(${url})` : '';
+  const own = prefs.background === 'own' ? prefs.own : null;
+  const chosen = prefs.background === 'own' && !own ? FIRST : prefs.background; // taken away
+  const url = own ? own.url : chosen === 'none' ? null : `/apps/starscape/wall/${chosen}.jpg`;
+  $('wallpaper').style.backgroundImage = url ? `url("${url}")` : '';
   // what the names on the desktop are drawn over
-  const root = document.documentElement;
-  if (!url) return (root.dataset.over = 'plain');
-  if (chosen !== 'own') return (root.dataset.over = DARK.includes(chosen) ? 'dark' : 'light');
-  root.dataset.over = brightness.get(url) ?? 'light';
-  if (!brightness.has(url)) {
-    lookAt(url).then((over) => {
-      brightness.set(url, over);
-      if (prefs.background === 'own' && own === url) root.dataset.over = over;
-    });
-  }
+  document.documentElement.dataset.over = !url ? 'plain' : own ? own.over : DARK.includes(chosen) ? 'dark' : 'light';
 }
 
 // --- your own picture --------------------------------------------------------
-// Kept on your ship, where only you can see it, so every browser you use has it.
+// Kept in your storage, as your profile picture is, where anyone with its link
+// can open it. The link is kept with the layout, so every browser you use has
+// it, and so is whether it's light or dark, worked out here before it goes up:
+// a browser isn't always let look into a picture from another site.
 
-let own; // its address, or null if there's none: undefined until the ship says
-const brightness = new Map(); // a picture's address -> 'light' or 'dark'
 const LARGEST = [3840, 2400]; // what's kept of a picture: enough for a 4K screen
 
-// whether dark names or light ones read better on a picture
-async function lookAt(url) {
+// its link, as a browser writes one (so with no quotes in it), and what's drawn over it
+function asPicture({ url, over } = {}) {
   try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const canvas = make('canvas', { width: 64, height: 40 });
-    const pen = canvas.getContext('2d', { willReadFrequently: true });
-    pen.drawImage(img, 0, 0, 64, 40);
-    const { data } = pen.getImageData(0, 0, 64, 40);
-    const linear = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-    let sum = 0;
-    for (let i = 0; i < data.length; i += 4) sum += 0.2126 * linear(data[i]) + 0.7152 * linear(data[i + 1]) + 0.0722 * linear(data[i + 2]);
-    return sum / (data.length / 4) > 0.19 ? 'light' : 'dark'; // where the two contrast equally
+    const link = new URL(url);
+    return /^https?:$/.test(link.protocol) && ['light', 'dark'].includes(over) ? { url: link.href, over } : undefined;
   } catch {
-    return 'light';
+    return undefined;
   }
+}
+
+// whether dark names or light ones read better on a picture
+function lookAt(picture) {
+  const canvas = make('canvas', { width: 64, height: 40 });
+  const pen = canvas.getContext('2d', { willReadFrequently: true });
+  pen.drawImage(picture, 0, 0, 64, 40);
+  const { data } = pen.getImageData(0, 0, 64, 40);
+  const linear = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) sum += 0.2126 * linear(data[i]) + 0.7152 * linear(data[i + 1]) + 0.0722 * linear(data[i + 2]);
+  return sum / (data.length / 4) > 0.19 ? 'light' : 'dark'; // where the two contrast equally
 }
 
 // Drawing it again keeps it to a sensible size, and leaves behind whatever the
@@ -1913,29 +1913,27 @@ async function tidyPicture(file) {
   throw new Error('too big');
 }
 
-// a new picture, or with none, no picture
+// A new picture, or with none, no picture. One that's taken away stays in your
+// storage: there's no taking a file out of it from here.
 async function setOwn(file) {
-  const body = file ? await tidyPicture(file) : '';
-  const res = await fetch('/apps/starscape/own', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body });
-  if (!res.ok) throw new Error(`the ship answered ${res.status}`);
-  own = file ? await res.text() : null;
-  prefs.background = own ? 'own' : prefs.background === 'own' ? FIRST : prefs.background;
+  if (file) {
+    const jpeg = await tidyPicture(file);
+    const over = lookAt(await createImageBitmap(jpeg));
+    const stored = (err) => Object.assign(err, { storage: true });
+    const url = await storage.upload(jpeg, 'background.jpg').catch((err) => {
+      throw stored(err);
+    });
+    const picture = asPicture({ url, over });
+    if (!picture) throw stored(new Error(`storage gave back ${url}`));
+    prefs.own = picture;
+    prefs.background = 'own';
+  } else {
+    prefs.own = null;
+    if (prefs.background === 'own') prefs.background = FIRST;
+  }
   save();
   applyLook();
 }
-
-async function findOwn() {
-  try {
-    ({ url: own } = await ship.scry('starscape', '/backdrop'));
-  } catch (err) {
-    console.warn('No picture of your own', err);
-    own ??= null;
-  }
-  applyLook();
-  settings.redraw();
-}
-// another browser may have changed it
-document.addEventListener('visibilitychange', () => document.hidden || prefs.background !== 'own' || findOwn());
 function applyLook() {
   drawBackground();
   const isDark = prefs.theme === 'dark' || (prefs.theme === 'auto' && dark.matches);
@@ -1974,7 +1972,7 @@ const settings = makeSettings({
   look: {
     prefs,
     pictures: PICTURES,
-    own: { url: () => own, set: setOwn },
+    own: { url: () => prefs.own?.url, set: setOwn, storage },
     set: (changes) => {
       Object.assign(prefs, changes);
       save();
@@ -2141,7 +2139,6 @@ async function start() {
   added.start();
   drawMe();
   drawSigil().catch(console.warn);
-  findOwn();
   await apps.start();
   await Promise.race([sharing, new Promise((done) => setTimeout(done, 4000))]); // the layout, if it's quick
   clearTimeout(slow);

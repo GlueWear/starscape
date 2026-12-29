@@ -103,7 +103,7 @@ const TRAY_TEXT = {
   own: 'An icon of its own at the bottom right.',
 };
 
-// look: { prefs, set(changes), pictures, own: { url(), set(file) } }; guide(text):
+// look: { prefs, set(changes), pictures, own: { url(), set(file), storage } }; guide(text):
 // a link to the guide; hearing: where each app's notifications show (see main.js);
 // theirs: { find() the apps' own pages, as [{ app, url, title }], follow(id, link)
 // for a link in one }
@@ -112,7 +112,7 @@ export function makeSettings({ ship, apps, shared, toast, look, guide, hearing, 
   let drawn = null; // the page on show, kept where it was scrolled to when drawn again
   let body = null;
   let live = []; // what on this page shows a setting, kept right without drawing it all again
-  let saving = false; // your own picture, on its way to the ship
+  let saving = false; // your own picture, on its way to your storage
   let pages = []; // the apps' own pages, from the last look
   let looked = false; // whether we've looked since Settings opened
   let line = null; // the connection an app's page on show shares
@@ -265,6 +265,8 @@ export function makeSettings({ ship, apps, shared, toast, look, guide, hearing, 
 
   function drawLook(box) {
     const { prefs, set, pictures, own } = look;
+    const { storage } = own;
+    storage.start();
     const pick = (key, value, props) => kept(
       make('button', { ...props, onclick: () => (set({ [key]: value }), freshen()) }), 'aria-pressed', () => prefs[key] === value);
     const keep = async (file) => {
@@ -275,16 +277,17 @@ export function makeSettings({ ship, apps, shared, toast, look, guide, hearing, 
         await own.set(file);
       } catch (err) {
         console.warn(err);
-        toast({
+        toast(err.storage ? 'Your storage didn’t take the picture. Check its settings in Settings › Storage.' : {
           unreadable: 'That picture couldn’t be read. A JPEG or PNG will do.',
           'too big': 'That picture is too big to keep.',
-        }[err.message] ?? 'Your ship couldn’t keep that. Try again in a moment.');
+        }[err.message] ?? 'That didn’t work. Try again in a moment.');
       }
       saving = false;
       if (body?.isConnected) draw();
     };
     const file = make('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => file.files[0] && keep(file.files[0]) });
     const url = own.url();
+    const nowhere = storage.here && !storage.way; // no storage to put one in
     const tiles = Object.entries(pictures).map(([id, name]) => {
       const button = pick('background', id, { title: name, ariaLabel: name });
       button.style.backgroundImage = `url(/apps/starscape/wall/${id}.jpg)`;
@@ -292,18 +295,21 @@ export function makeSettings({ ship, apps, shared, toast, look, guide, hearing, 
     });
     if (url) {
       const mine = pick('background', 'own', { title: 'Your picture', ariaLabel: 'Your picture' });
-      mine.style.backgroundImage = `url(${url})`;
+      mine.style.backgroundImage = `url("${url}")`;
       tiles.push(mine);
-    } else {
-      tiles.push(make('button', { className: 'add', textContent: saving ? 'Saving…' : 'Your own…', disabled: saving, onclick: () => file.click() }));
+    } else if (!nowhere) {
+      tiles.push(make('button', { className: 'add', textContent: saving ? 'Saving…' : 'Your own…', disabled: saving || !storage.here, onclick: () => file.click() }));
     }
     tiles.push(pick('background', 'none', { title: 'None', ariaLabel: 'None', textContent: 'None' }));
+    const away = url ? [make('button', { className: 'push', textContent: 'Remove', disabled: saving, onclick: () => keep(null) })] : [];
+    const yours = nowhere
+      ? [say('A picture is kept in your storage, and you haven’t set one up yet.'),
+        make('div', { className: 'row' }, make('button', { className: 'push', textContent: 'Set up storage…', onclick: () => go('storage') }), ...away)]
+      : [...(url ? [make('div', { className: 'row' },
+        make('button', { className: 'push', textContent: saving ? 'Saving…' : 'Choose another…', disabled: saving, onclick: () => file.click() }), ...away)] : []),
+      say('Your own picture is kept in your storage, where anyone with its link can open it.')];
     box.append(
-      section('Background', make('div', { className: 'walls' }, ...tiles),
-        ...(url ? [make('div', { className: 'row' },
-          make('button', { className: 'push', textContent: saving ? 'Saving…' : 'Choose another…', disabled: saving, onclick: () => file.click() }),
-          make('button', { className: 'push', textContent: 'Remove', disabled: saving, onclick: () => keep(null) }))] : []),
-        say('Your own picture is kept on your ship, where only you can see it.'), file),
+      section('Background', make('div', { className: 'walls' }, ...tiles), ...yours, file),
       section('Appearance', make('div', { className: 'choice' },
         ...[['auto', 'Match system'], ['light', 'Light'], ['dark', 'Dark']].map(([id, textContent]) => pick('theme', id, { textContent })))),
       say('These are kept on your ship, so they’re the same wherever you sign in. So are your bar and desktop, but phones have a home screen of their own, apart from computers’, as they have less room.'));
@@ -501,6 +507,8 @@ export function makeSettings({ ship, apps, shared, toast, look, guide, hearing, 
   }
 
   shared.addEventListener('change', freshen);
+  // whether there's storage for your own picture, once Look has asked
+  look.own.storage.addEventListener('change', () => page === 'look' && body?.isConnected && draw());
   return {
     go,
     render: (into) => {

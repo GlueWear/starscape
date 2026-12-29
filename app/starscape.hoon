@@ -3,12 +3,11 @@
 ::    Serves the files under /web at /apps/starscape, and any ship's sigil
 ::    at /apps/starscape/sigil/~ship.svg. The scripts and styles are kept in
 ::    the ship's runtime too, which hands them out even while the ship is
-::    busy (+copies). Keeps your own desktop picture, if you give one, at
-::    /apps/starscape/own, where only you can see it, and your profile: a
-::    name, a picture and a bio. With Tlon here, that's
-::    Tlon's profile (%contacts): we follow it, and the page changes it
-::    there first. Most of what the page shows comes from other agents
-::    (%docket, %hark, %treaty, %settings), which it talks to directly.
+::    busy (+copies). Keeps your profile: a name, a picture and a bio. With
+::    Tlon here, that's Tlon's profile (%contacts): we follow it, and the
+::    page changes it there first. Most of what the page shows comes from
+::    other agents (%docket, %hark, %treaty, %settings), which it talks to
+::    directly.
 ::
 ::    ACTIVE NOTIFICATIONS, for app developers. While something is going on
 ::    in your app, like a call or a game, tell us and it's listed above the
@@ -200,7 +199,9 @@
       icon=@t
   ==
 +$  state-any
-  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6 state-7 state-8 state-9)
+  $%  state-0  state-1  state-2  state-3  state-4  state-5  state-6  state-7
+      state-8  state-9  state-10
+  ==
 +$  state-0  [%0 ~]
 ::  picture: your profile picture, a jpeg, when it was kept here
 ::
@@ -250,10 +251,21 @@
       added=(map @t links)
       tlon=[name=@t look=@t bio=@t]
   ==
+::  without backdrop: your own desktop picture is in your storage now, and
+::  the page keeps its link in %settings
+::
++$  state-10
+  $:  %10
+      =things
+      =claims
+      =profile
+      added=(map @t links)
+      tlon=[name=@t look=@t bio=@t]
+  ==
 --
 ^-  agent:gall
 %-  agent:dbug
-=|  state-9
+=|  state-10
 =*  state  -
 =<
 |_  =bowl:gall
@@ -300,7 +312,9 @@
     =/  was  profile.old
     =?  look.was  (starts:hc look.was '/apps/starscape/picture/')  ''
     [%9 things.old claims.old backdrop.old was added.old tlon.old]
-  ?>  ?=(%9 -.old)
+  =?  old  ?=(%9 -.old)
+    [%10 things.old claims.old profile.old added.old tlon.old]
+  ?>  ?=(%10 -.old)
   [[bind:hc :(weld tlon-watch:hc copies:hc watch-web:hc)] this(state old)]
 ::
 ++  on-poke
@@ -335,10 +349,6 @@
   ::
       %handle-http-request
     =+  !<([eyre-id=@ta =inbound-request:eyre] vase)
-    ?:  (is-own:hc inbound-request)
-      =^  payload  backdrop  (take-own:hc inbound-request)
-      :_  this
-      (give-simple-payload:app:server eyre-id payload)
     :_  this
     (give-simple-payload:app:server eyre-id (respond:hc inbound-request))
   ==
@@ -406,10 +416,6 @@
     [%x %tray ~]    ``json+!>(show:hc)
     [%x %profile ~]  ``json+!>(mine:hc)
     [%x %links ~]    ``json+!>(declared:hc)
-  ::
-      [%x %backdrop ~]
-    =/  url=json  ?~(backdrop ~ s+(own-url:hc u.backdrop))
-    ``json+!>((frond:enjs:format 'url' url))
   ==
 ::
 ++  on-arvo
@@ -1015,68 +1021,6 @@
   ?.  ?=(%'GET' method.request.req)
     [[405 ~] ~]
   (serve (parse-request-line:server url.request.req) header-list.request.req)
-::
-::  +is-own: whether a request is about your own desktop picture
-::
-++  is-own
-  |=  req=inbound-request:eyre
-  ^-  ?
-  =/  line=request-line:server
-    (parse-request-line:server url.request.req)
-  ?=([%apps %starscape %own *] site.line)
-::
-::  +take-own: show your desktop picture, take a new one, or with an empty
-::  body, drop it. It's for no one else.
-::
-::    Asking for an image content type means no other site can send one
-::    here: a browser would have to ask us first.
-::
-++  take-own
-  |=  req=inbound-request:eyre
-  ^-  [simple-payload:http (unit octs)]
-  ?.  authenticated.req
-    [(login-redirect:gen:server request.req) backdrop]
-  =/  line=request-line:server
-    (parse-request-line:server url.request.req)
-  ?:  ?=([%apps %starscape %own ~] site.line)
-    ?.  ?&  ?=(%'POST' method.request.req)
-            =(`'image/jpeg' (get-header:http 'content-type' header-list.request.req))
-        ==
-      [[[400 ~] ~] backdrop]
-    =/  data=octs  (fall body.request.req [0 0])
-    ?:  =(0 p.data)
-      [[[204 ~] ~] ~]
-    ?.  &((lte p.data 8.000.000) =(0xff.d8ff (end [3 3] q.data)))
-      [[[400 ~] ~] backdrop]
-    :_  `data
-    :-  [200 ['content-type' 'text/plain']~]
-    `(as-octs:mimes:html (own-url data))
-  ?.  ?&  ?=(%'GET' method.request.req)
-          ?=([%apps %starscape %own @ ~] site.line)
-      ==
-    [not-found:gen:server backdrop]
-  ?~  backdrop  [not-found:gen:server ~]
-  ?.  =(i.t.t.t.site.line (name u.backdrop))
-    [not-found:gen:server backdrop]
-  :_  backdrop
-  :_  backdrop
-  :-  200
-  :~  ['content-type' 'image/jpeg']
-      ['x-content-type-options' 'nosniff']
-      ['cache-control' 'private, max-age=31536000, immutable']
-  ==
-::
-++  own-url
-  |=  data=octs
-  ^-  @t
-  (rap 3 '/apps/starscape/own/' (name data) '.jpg' ~)
-::
-::  +name: changes with the picture, so browsers can hold on to each one
-::
-++  name
-  |=  data=octs
-  ^-  @ta
-  (rsh [3 2] (scot %ui (mug data)))
 ::
 ++  serve
   |=  [line=request-line:server heads=header-list:http]
