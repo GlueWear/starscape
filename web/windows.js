@@ -64,6 +64,14 @@ const area = () => ({
 });
 // the whole screen, the bar too: it comes back at the bottom edge (see main.js)
 const full = () => ({ x: 0, y: 0, w: innerWidth, h: innerHeight });
+// a place kept from another screen, made smaller and moved to fit on this one
+const fit = (place) => {
+  if (!place) return null;
+  const room = area();
+  const w = Math.min(place.w, room.w);
+  const h = Math.min(place.h, room.h);
+  return { ...place, w, h, x: clamp(place.x, room.x, room.x + room.w - w), y: clamp(place.y, room.y, room.y + room.h - h) };
+};
 
 const icons = {
   min: '<path d="M3 8.5h10"/>',
@@ -86,6 +94,10 @@ export class Windows extends EventTarget {
   // On a phone every window has the whole screen, over the strip that brings up
   // the rest (see phone.js), and nothing to move or size
   phone = false;
+  // Where a window was when it was last closed, by id, to open there again:
+  // { x, y, w, h, snap }, or null for the usual place. Closing one says where it
+  // was with a 'closed' event (see main.js, which keeps them).
+  placeOf = () => null;
   #top = 1;
 
   constructor(layer, ship) {
@@ -193,6 +205,7 @@ export class Windows extends EventTarget {
     // step down by a title bar each time, so every title stays readable
     const step = Math.min(BAR, (below - h) / 3);
     const turn = this.list.length % 4;
+    const kept = saved ? null : fit(this.placeOf(spec.id));
     return {
       id: spec.id,
       title: spec.title,
@@ -210,6 +223,7 @@ export class Windows extends EventTarget {
       last: Date.now(),
       frame: null,
       line: null,
+      ...kept,
       ...saved,
     };
   }
@@ -241,18 +255,25 @@ export class Windows extends EventTarget {
     for (const win of this.list) if (win.fixed) this.#place(win);
   }
 
-  restore(entries, lookup) {
+  // Gives back the entries that couldn't open. Later ones, opening as their app
+  // can, come back minimised, so as not to get in the way of what you're doing.
+  restore(entries, lookup, later = false) {
+    const left = [];
     for (const entry of [...entries].sort((a, b) => a.last - b.last)) {
       const spec = lookup(entry.id);
-      if (!spec) continue;
+      if (!spec) {
+        left.push(entry);
+        continue;
+      }
       const { x, y, w, h, snap, min, keep, last } = entry;
-      const win = this.open(spec, { x, y, w, h, snap, min, keep, last, url: entry.url ?? spec.url ?? null });
+      const win = this.open(spec, { x, y, w, h, snap, min: min || later, keep, last, url: entry.url ?? spec.url ?? null });
       win.el.style.zIndex = ++this.#top;
     }
     const front = this.list.filter((w) => !w.min).sort((a, b) => b.last - a.last)[0];
-    if (front) this.focus(front);
-    this.#balance(true);
+    if (front && !later) this.focus(front);
+    this.#balance(!later);
     this.#changed();
+    return left;
   }
 
   save() {
@@ -299,9 +320,14 @@ export class Windows extends EventTarget {
     for (const other of order) other.el.style.zIndex = ++this.#top;
   }
 
-  close(win) {
+  // A window of its own says where it was; one on the desktop has no place but that
+  close(win, remember = !win.fixed) {
     if (win.fixed) this.desk.closed(win.id); // leaves its card or icon there
     if (!this.list.includes(win)) return;
+    if (remember && !this.phone) {
+      const { id, x, y, w, h, snap } = win;
+      this.dispatchEvent(new CustomEvent('closed', { detail: { id, x, y, w, h, snap } }));
+    }
     win.line?.close();
     win.closed?.();
     win.el.remove();

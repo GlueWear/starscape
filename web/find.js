@@ -266,7 +266,7 @@ export class Find {
 
   #app(app) {
     const ours = app.from ? this.#installed(app) : app;
-    const does = !ours ? 'Get' : { installing: 'Installing', paused: 'Suspended', broken: 'Failed' }[ours.state] ?? 'Open';
+    const does = !ours ? 'Get' : { installing: 'Installing', starting: 'Starting', paused: 'Suspended', broken: 'Failed' }[ours.state] ?? 'Open';
     const row = make('button', { title: app.info ?? '' }, icon(app),
       make('div', {}, make('b', { textContent: app.title }), make('small', { textContent: app.info ?? '' })),
       make('span', { textContent: does }));

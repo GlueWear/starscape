@@ -52,8 +52,11 @@ const prefs = {
 for (const old of ['place', 'clock', 'pins', 'badges', 'wall', 'hour12', 'wallets']) delete prefs[old];
 if (!(prefs.background in PICTURES) && !['none', 'own'].includes(prefs.background)) prefs.background = FIRST;
 let restored = false;
+// open windows that couldn't open again yet, as their app wasn't running: kept,
+// and opened once it is (see start)
+let waiting = [];
 const save = () => {
-  if (restored) prefs.windows = windows.save();
+  if (restored) prefs.windows = [...windows.save(), ...waiting.filter((entry) => !windows.find(entry.id))];
   localStorage.starscape = JSON.stringify(prefs);
   if (synced) share();
 };
@@ -224,7 +227,7 @@ const profileSpec = { id: ':profile', title: 'Profile', w: 460, h: 690, render: 
 function openApp(app, link) {
   closePanels();
   if (app.state !== 'ready') {
-    const why = { installing: 'is still installing.', paused: 'is suspended on your ship.' }[app.state];
+    const why = { installing: 'is still installing.', starting: 'is starting. It’ll be ready in a moment.', paused: 'is suspended on your ship.' }[app.state];
     return toast(`${app.title} ${why ?? `failed to install: ${app.error}`}`);
   }
   return windows.open(specOf(app, link));
@@ -355,6 +358,44 @@ const openOurs = (spec) => () => {
   closePanels();
   windows.open(spec);
 };
+
+// --- where windows were ------------------------------------------------------
+// A window you close is remembered where it was, its size, and whether it filled
+// the screen or half of it, and opens there the next time. It's kept on the ship,
+// so every computer has it, and a smaller screen fits it in. One entry per app in
+// the bucket 'windows', and Starscape's own in 'own-windows' (every app's info
+// shares one), each written only when a window closes somewhere new. An app's goes
+// when it's uninstalled. Phones have none, as a window there fills the screen.
+const SNAPS = [null, 'left', 'right', 'max'];
+const placeAt = (id) =>
+  id.startsWith(':') ? ['own-windows', id.startsWith(':info-') ? 'info' : id.slice(1)] : ['windows', id];
+
+windows.placeOf = (id) => {
+  const [bucket, key] = placeAt(id);
+  let it;
+  try {
+    it = JSON.parse(shared.get(bucket, key, 'starscape'));
+  } catch {
+    return null;
+  }
+  const fine = typeof it === 'object' && it !== null
+    && [it.x, it.y].every(Number.isInteger) && [it.w, it.h].every((n) => Number.isInteger(n) && n > 0) && SNAPS.includes(it.snap);
+  return fine ? { x: it.x, y: it.y, w: it.w, h: it.h, snap: it.snap } : null;
+};
+
+windows.addEventListener('closed', ({ detail: { id, x, y, w, h, snap } }) => {
+  const [bucket, key] = placeAt(id);
+  const value = JSON.stringify({ x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), snap: snap ?? null });
+  if (shared.get(bucket, key, 'starscape') === value) return;
+  shared.set(bucket, key, value, 'starscape').catch((err) => console.warn('Window place not kept', id, err));
+});
+
+apps.addEventListener('gone', ({ detail: id }) => {
+  shared.del('windows', id, 'starscape').catch((err) => console.warn('Window place not dropped', id, err));
+  waiting = waiting.filter((entry) => entry.id !== id);
+  save();
+});
+
 const openSettings = openOurs(settingsSpec);
 const openProfile = openOurs(profileSpec);
 
@@ -449,6 +490,12 @@ function takeOut(id) {
   prefs.out = [...prefs.out.filter((other) => other !== id), id];
   save();
   drawBar();
+}
+
+// on the desktop, and on a computer in the bar too if it's new there
+function putOnDesk(id, spot, fresh = true) {
+  board.put(id, spot);
+  if (fresh && !PHONE && !inBar().includes(id)) putInBar(id);
 }
 
 function barButton(id) {
@@ -641,9 +688,12 @@ addEventListener('pointerdown', (e) => {
 }, true);
 
 // --- carrying ---------------------------------------------------------------
-// An app can go in the bar, on the desktop, or just stay in the star's list.
-// Carried from the list it's added to the place you drop it; carried between the
-// bar and the desktop it moves. Dropped on the star or the list, it's put away.
+// On a computer there are three places, one above the other: the star's list,
+// which has every app, the bar, and the desktop. An app put on the desktop is
+// put in the bar too, if it isn't there. Carried from the bar to the star it
+// leaves the bar, and from the desktop to the bar or the star it leaves the
+// desktop; neither takes it from anywhere else. On a phone it's one or the
+// other: the row at the bottom or a page, and dropped on the star it's put away.
 
 function carryApp(handle, start, id, from, slop) {
   const row = $('dock-apps');
@@ -781,7 +831,8 @@ function carryApp(handle, start, id, from, slop) {
       begun = true;
       target = aim(e);
       show();
-      return target?.to === 'list' && from !== 'list' ? 'Put away' : '';
+      const away = PHONE ? 'Put away' : from === 'desk' ? 'Off the desktop' : pinned ? 'Out of the bar' : '';
+      return target?.to === 'list' && from !== 'list' ? away : '';
     },
     drop(e) {
       const { to, at, spot } = (e && target) || {};
@@ -790,8 +841,8 @@ function carryApp(handle, start, id, from, slop) {
       show();
       if (PHONE) return dropPhone(to, at, spot);
       if (to === 'bar') putInBar(id, at);
-      if (to === 'desk') board.put(id, spot);
-      if (pinned && (to === 'desk' || to === 'list')) takeOut(id);
+      if (to === 'desk') putOnDesk(id, spot, from !== 'desk');
+      if (pinned && to === 'list') takeOut(id);
       if (from === 'desk' && (to === 'bar' || to === 'list')) board.remove(id);
       drawBar();
     },
@@ -901,8 +952,9 @@ function runApps(spots) {
 
 // not just back to its card
 function closeFully(win) {
+  const own = !win.fixed; // one on the desktop has no place of its own to remember
   win.fixed = false;
-  windows.close(win);
+  windows.close(win, own);
 }
 
 const visit = (id, link) => {
@@ -973,7 +1025,7 @@ function paintPlaced(node, id, size) {
   node.classList.toggle('small', small);
 }
 
-const stateName = (app) => ({ installing: 'Installing', paused: 'Suspended', broken: 'Failed to install' }[app.state]);
+const stateName = (app) => ({ installing: 'Installing', starting: 'Starting', paused: 'Suspended', broken: 'Failed to install' }[app.state]);
 
 // the star, or your sigil, on a phone's home screen: they do what they do in the row
 function paintSystem(node, id) {
@@ -1102,7 +1154,7 @@ function appMenu(app) {
     PHONE && (rowIds().includes(app.id) ? ['Remove from bottom row', () => leaveRow(app.id)]
       : rowIds().length < 4 && ['Add to bottom row', () => toRow(app.id, rowIds().at(-1) === ':sigil' ? rowIds().length - 1 : Infinity)]),
     placed ? [PHONE ? 'Remove from home screen' : 'Remove from desktop', () => board.remove(app.id)]
-      : !rowIds().includes(app.id) && [PHONE ? 'Add to home screen' : 'Add to desktop', () => board.put(app.id)],
+      : !rowIds().includes(app.id) && [PHONE ? 'Add to home screen' : 'Add to desktop', () => putOnDesk(app.id)],
     placed && (isIcon(placed)
       ? ['Make bigger', () => board.put(app.id, { ...placed, ...STANDARD })]
       : ['Make small', () => board.put(app.id, { ...placed, ...SMALL })]),
@@ -1111,7 +1163,7 @@ function appMenu(app) {
     null,
     ['App info', () => windows.open(infoSpec(app))],
     ...(NEEDED.includes(app.id) ? [] : [
-      suspended ? ['Unsuspend', () => unsuspend(app)] : ['Suspend', () => suspend(app)],
+      suspended ? ['Resume', () => resume(app)] : ['Suspend…', () => suspend(app)],
       ['Uninstall…', () => uninstall(app)],
     ]),
     ...(win ? [null, ['Close', () => windows.close(win)]] : []),
@@ -1131,22 +1183,40 @@ async function closeFirst(app, stop) {
   }
 }
 
+const toResume = () => (PHONE ? 'Hold your finger on it' : 'Right-click it');
+
+// It shows as suspended once the ship has stopped it, and as starting once it's
+// started it again, then running when %docket says so (see Apps.hold)
 async function suspend(app) {
+  const closes = windows.find(app.id) ? ' and its window closes' : '';
+  const sure = await askFirst(`Suspend ${app.title}?`,
+    `It stops running${closes}. Its data stays on your ship, and it still gets updates. ${toResume()} to resume it.`,
+    'Suspend', false);
+  if (!sure) return;
   try {
     await closeFirst(app, () => apps.suspend(app.id));
-    toast(`${app.title} is suspended. Right-click it to unsuspend.`);
-  } catch {
+    toast(`${app.title} is suspended. ${toResume()} to resume it.`);
+  } catch (err) {
+    console.warn(err);
     toast(`Your ship couldn’t suspend ${app.title}.`);
   }
 }
 
-async function unsuspend(app) {
+async function resume(app) {
+  let running;
   try {
-    await apps.unsuspend(app.id);
-    toast(`${app.title} is running again.`);
-  } catch {
-    toast(`Your ship couldn’t unsuspend ${app.title}.`);
+    ({ running } = await apps.resume(app.id));
+  } catch (err) {
+    console.warn(err);
+    toast(err.system
+      ? `${app.title} isn’t made for the version of Urbit your ship runs, so your ship won’t start it yet.`
+      : `Your ship couldn’t resume ${app.title}.`);
+    return;
   }
+  const now = await running;
+  const title = apps.all.get(app.id)?.title ?? app.title;
+  if (now === 'ready') toast(`${title} is running again.`);
+  if (now === 'broken') toast(`${title} couldn’t start: ${apps.all.get(app.id)?.error}`);
 }
 
 async function uninstall(app) {
@@ -1193,7 +1263,7 @@ async function renderInfo(body, id) {
     if (!app) return body.replaceChildren(make('p', { className: 'empty', textContent: 'This app is no longer on your ship.' }));
     const site = /^https?:\/\//.test(app.website ?? '') && make('a', { href: app.website, target: '_blank', rel: 'noopener', textContent: app.website });
     const rows = {
-      Status: { ready: 'Running', paused: 'Suspended', installing: 'Installing', broken: `Failed: ${app.error}` }[app.state],
+      Status: { ready: 'Running', paused: 'Suspended', installing: 'Installing', starting: 'Starting', broken: `Failed: ${app.error}` }[app.state],
       Version: app.version,
       Updates: desk && source.node,
       Waiting: desk?.wefts?.length ? `${desk.wefts.length === 1 ? 'An update is' : `${desk.wefts.length} updates are`} held until your ship’s system updates.` : null,
@@ -1260,7 +1330,7 @@ function drawTiles() {
       make('span', { className: 'tile-name', textContent: app.title }));
     if (app.state !== 'ready') {
       tile.classList.add('off');
-      tile.append(make('small', { textContent: { installing: 'Installing', paused: 'Suspended', broken: 'Failed' }[app.state] }));
+      tile.append(make('small', { textContent: { installing: 'Installing', starting: 'Starting', paused: 'Suspended', broken: 'Failed' }[app.state] }));
     }
     tile.classList.toggle('picked', i === picked);
     drawBadge(tile, app);
@@ -2143,12 +2213,23 @@ async function start() {
   await Promise.race([sharing, new Promise((done) => setTimeout(done, 4000))]); // the layout, if it's quick
   clearTimeout(slow);
   toast(null);
-  windows.restore(prefs.windows, (id) =>
+  const specFor = (id) =>
     id === ':settings' ? settingsSpec
       : id === ':guide' ? guideSpec
       : id === ':profile' ? profileSpec
       : id.startsWith(':info-') ? apps.all.has(id.slice(6)) && infoSpec(apps.all.get(id.slice(6)))
-      : apps.all.get(id)?.state === 'ready' && apps.all.get(id));
+      : apps.all.get(id)?.state === 'ready' && apps.all.get(id);
+  // An app that's installing, starting or suspended has its window back when it
+  // runs, and until it's uninstalled it's kept (see 'gone'). Info about an app
+  // that isn't there goes.
+  waiting = windows.restore(prefs.windows, specFor).filter((entry) => !entry.id.startsWith(':'));
+  apps.addEventListener('change', () => {
+    const runs = (entry) => apps.all.get(entry.id)?.state === 'ready' && !leaving.has(entry.id);
+    const now = waiting.filter(runs);
+    if (!now.length) return;
+    waiting = waiting.filter((entry) => !now.includes(entry));
+    windows.restore(now.filter((entry) => !windows.find(entry.id)), specFor, true);
+  });
   restored = true;
   $('bar').classList.add('ready');
   drawBar();

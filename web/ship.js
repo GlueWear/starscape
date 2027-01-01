@@ -237,6 +237,10 @@ export class Apps extends EventTarget {
   all = new Map();
   // an icon another desk gives an app, or null (see main.js)
   iconFor = () => null;
+  // What %docket says each app's state is. An app you've just suspended or resumed
+  // shows what's to come until %docket catches up (see hold).
+  #given = new Map();
+  #held = new Map(); // id -> { state, ends, done, timer }
 
   constructor(ship) {
     super();
@@ -263,7 +267,44 @@ export class Apps extends EventTarget {
     if (added) this.all.set(added.desk, toApp(added.desk, added.charge));
     if (fact['del-charge']) this.all.delete(fact['del-charge']);
     this.all.delete('starscape');
+    if (fact.initial) this.#given.clear();
+    if (fact.initial || added) for (const app of this.all.values()) if (!this.#given.has(app.id) || app.id === added?.desk) this.#given.set(app.id, app.state);
+    if (fact['del-charge']) this.#given.delete(fact['del-charge']);
+    this.#hold();
     this.redress();
+    // Only this says an app is uninstalled. One that's missing from the list may be
+    // suspended: %docket leaves out a suspended desk with no agents of its own.
+    if (fact['del-charge']) this.dispatchEvent(new CustomEvent('gone', { detail: fact['del-charge'] }));
+  }
+
+  // Shows an app as state at once, until %docket says one of ends, or a minute
+  // has gone. Gives back what %docket said, or null if it didn't in time.
+  hold(id, state, ends) {
+    this.#let(id, null);
+    return new Promise((done) => {
+      const timer = setTimeout(() => (this.#let(id, null), this.redress()), 60000);
+      this.#held.set(id, { state, ends, done, timer });
+      this.#hold();
+      this.redress();
+    });
+  }
+
+  #hold() {
+    for (const [id, { state, ends }] of this.#held) {
+      const given = this.#given.get(id);
+      if (given === undefined || ends.includes(given)) this.#let(id, given ?? null);
+      else this.all.get(id).state = state;
+    }
+  }
+
+  #let(id, given) {
+    const held = this.#held.get(id);
+    if (!held) return;
+    clearTimeout(held.timer);
+    this.#held.delete(id);
+    const app = this.all.get(id);
+    if (app && this.#given.has(id)) app.state = this.#given.get(id);
+    held.done(given);
   }
 
   // each app's icon again, after what's given has changed
@@ -272,11 +313,24 @@ export class Apps extends EventTarget {
     this.dispatchEvent(new Event('change'));
   }
 
-  suspend(id) {
-    return this.ship.poke('hood', 'kiln-suspend', id);
+  // Each says it's done once the desk has stopped, or started: %clay has that by
+  // the time hood says yes, and %docket hears it a moment later.
+  async suspend(id) {
+    await this.ship.poke('hood', 'kiln-suspend', id);
+    if ((await this.desk(id))?.zest === 'live') throw new Error(`${id} is still running`);
+    this.hold(id, 'paused', ['paused']);
   }
-  unsuspend(id) {
-    return this.ship.poke('hood', 'kiln-revive', id);
+  // Gives back a promise of what %docket says once it's running, or has failed.
+  // Throws if the ship won't start it: %clay starts a desk only if it's made for
+  // the system your ship runs.
+  async resume(id) {
+    await this.ship.poke('hood', 'kiln-revive', id);
+    if ((await this.desk(id))?.zest !== 'live') {
+      const err = new Error(`${id} didn't start`);
+      err.system = true;
+      throw err;
+    }
+    return { running: this.hold(id, 'starting', ['ready', 'broken']) };
   }
   uninstall(id) {
     return this.ship.poke('docket', 'docket-uninstall', id);
@@ -363,6 +417,18 @@ export class Shared extends EventTarget {
       await this.ship.poke('settings', 'settings-event', { 'put-entry': { desk, 'bucket-key': bucket, 'entry-key': key, value } });
     } catch (err) {
       show(was);
+      throw err;
+    }
+  }
+
+  async del(bucket, key, desk = 'landscape') {
+    const was = this.get(bucket, key, desk);
+    if (was === undefined) return;
+    this.#hear({ 'del-entry': { desk, 'bucket-key': bucket, 'entry-key': key } });
+    try {
+      await this.ship.poke('settings', 'settings-event', { 'del-entry': { desk, 'bucket-key': bucket, 'entry-key': key } });
+    } catch (err) {
+      this.#hear({ 'put-entry': { desk, 'bucket-key': bucket, 'entry-key': key, value: was } });
       throw err;
     }
   }
